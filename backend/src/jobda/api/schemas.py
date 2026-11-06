@@ -178,6 +178,7 @@ class Reactions(BaseModel):
 class SiteIn(BaseModel):
     name: str = Field(min_length=1)
     base_domain: str = Field(min_length=1)
+    asset_domains: list[str] = Field(default_factory=list)
     list_url: str
     enabled: bool = True
     request_delay_sec: float = Field(default=3.0, ge=3.0)
@@ -186,6 +187,11 @@ class SiteIn(BaseModel):
 
     @model_validator(mode="after")
     def registered_domain(self) -> "SiteIn":
+        for host in self.asset_domains:
+            parsed = urlparse("https://" + host)
+            if (parsed.hostname != host or parsed.path or parsed.query or parsed.fragment
+                    or parsed.port is not None or parsed.username or "." not in host):
+                raise ValueError("이미지 도메인은 URL이 아닌 호스트 이름으로 입력하세요.")
         url = urlparse(self.list_url)
         if url.scheme not in ("http", "https") or url.hostname != self.base_domain or url.username:
             raise ValueError("목록 URL은 등록된 도메인의 http(s) URL이어야 합니다.")

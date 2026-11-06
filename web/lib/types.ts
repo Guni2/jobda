@@ -31,6 +31,7 @@ export interface JobClick extends JobCount { ctr: number }
 export interface Feedback { up: number; down: number }
 export interface Reactions { top_recommended: JobCount[]; top_clicked: JobClick[]; feedback: Feedback; routes: Record<string, number> }
 export interface SiteIn {
+  asset_domains: string[];
   name: string; base_domain: string; list_url: string; enabled: boolean; request_delay_sec: number;
   max_requests_per_run: number; cache_ttl_hours: number;
 }

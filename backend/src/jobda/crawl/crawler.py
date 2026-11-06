@@ -1,16 +1,15 @@
 import json
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
-from urllib.parse import urljoin
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobda.crawl.browser import BrowserDriver
 from jobda.crawl.cache import PageCache
+from jobda.crawl.documents import DocumentFetcher
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, RequestBudgetExceeded, RobotsDisallowed
-from jobda.crawl.xpath import apply_xpath, extract_links, extract_source_id
+from jobda.crawl.xpath import extract_links, extract_source_id
 from jobda.db.models import CrawlPattern, RawPosting, Site
 
 
@@ -20,6 +19,8 @@ class CrawlResult:
     fetched: int = 0
     unchanged: int = 0
     skipped_robots: int = 0
+    skipped_images: int = 0
+    budget_exhausted: bool = False
     errors: int = 0
     blocked: str | None = None
 
@@ -40,16 +41,8 @@ def crawl_site(
     by_type = {pattern.page_type: pattern for pattern in patterns}
     listing = by_type["list"]
     detail = by_type["detail"]
-    html = cache.get(site.list_url)
-    if html is None:
-        policy.before_request(site.list_url)
-        driver.open(site.list_url)
-        if not driver.wait_for(listing.fields["job_link"], 10):
-            result.errors = 1
-            raise ListPatternEmpty(result)
-        html = driver.page_source()
-        policy.check_page(html, driver.title())
-        cache.put(site.list_url, html)
+    fetcher = DocumentFetcher(driver, policy, cache)
+    html = fetcher.html(site.list_url, listing.fields["job_link"])
     links = extract_links(html, listing.fields["job_link"], site.list_url)
     if not links:
         result.errors = 1
@@ -62,35 +55,19 @@ def crawl_site(
             select(RawPosting).where(RawPosting.site_id == site.id, RawPosting.source_id == source_id)
         )
         try:
-            html = cache.get(url)
-            if html is None:
-                policy.before_request(url)
-                driver.open(url)
-                html = driver.page_source()
-                policy.check_page(html, driver.title())
-                cache.put(url, html)
-            else:
-                policy.check_page(html, "")
-            raw_hash = sha256(html.encode()).hexdigest()
-            image_paths: list[str] = []
-            if detail.fields.get("body_images"):
-                for image in apply_xpath(html, detail.fields["body_images"]):
-                    image_url = urljoin(url, image)
-                    path = cache.root / (__import__("hashlib").sha1(image_url.encode()).hexdigest() + ".img")
-                    if not path.exists() or cache.now() - path.stat().st_mtime >= cache.ttl_hours * 3600:
-                        policy.before_request(image_url)
-                        data = driver.fetch_bytes(image_url)
-                        path = cache.put_bytes(image_url, data, ".img")
-                    image_paths.append(str(path))
+            doc = fetcher.detail(url, detail.fields)
+            result.skipped_images += doc.skipped_images
+            raw_hash = doc.raw_hash
             if raw is None:
                 raw = RawPosting(site_id=site.id, source_id=source_id, url=url, raw_hash=raw_hash)
                 db.add(raw)
-            elif raw.raw_hash == raw_hash:
+            elif raw.raw_hash == raw_hash and raw.pattern_version == detail.version:
                 result.unchanged += 1
                 continue
             raw.raw_hash = raw_hash
-            raw.html_path = str(cache.put(url, html))
-            raw.image_paths = image_paths
+            raw.html_path = str(cache._path(url, ".html"))
+            raw.frame_html_path = str(cache._path(doc.frame_url, ".html")) if doc.frame_url else None
+            raw.image_paths = doc.image_paths
             raw.status = "fetched"
             raw.crawl_status = "ok"
             raw.pattern_version = detail.version
@@ -109,6 +86,7 @@ def crawl_site(
             result.blocked = exc.reason
             break
         except RequestBudgetExceeded:
+            result.budget_exhausted = True
             break
     db.flush()
     return result
@@ -125,6 +103,7 @@ def load_seed_sites(db: Session, path: Path) -> list[Site]:
         site.name = item["name"]
         site.list_url = item["list_url"]
         site.enabled = item.get("enabled", True)
+        site.asset_domains = item.get("asset_domains", [])
         for pattern in item["patterns"]:
             versions = list(
                 db.scalars(

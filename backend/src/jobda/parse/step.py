@@ -26,7 +26,12 @@ def parse_step(db: Session, run: PipelineRun, deps: Deps) -> StepResult:
             )
             if pattern is None or raw.html_path is None:
                 raise ValueError("missing detail pattern or HTML")
-            fields, missing = extract_fields(Path(raw.html_path).read_text(encoding="utf-8"), pattern.fields)
+            frame_html = (
+                Path(raw.frame_html_path).read_text(encoding="utf-8") if raw.frame_html_path else None
+            )
+            fields, missing = extract_fields(
+                Path(raw.html_path).read_text(encoding="utf-8"), pattern.fields, frame_html
+            )
             required_missing = [name for name in REQUIRED_FIELDS if name in missing]
             if required_missing:
                 raw.status = "failed"

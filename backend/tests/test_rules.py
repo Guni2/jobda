@@ -54,3 +54,24 @@ def test_budget():
 def test_captcha_detected(marker):
     with pytest.raises(CrawlBlocked):
         CrawlPolicy(site(), None).check_page(f"<html>{marker}</html>", "")
+
+
+def test_asset_robots_are_per_host_and_share_budget():
+    from dataclasses import replace
+    calls, sleeps = [], []
+    def robots(url):
+        calls.append(url)
+        return "User-agent: *\nDisallow: /private" if "cdn." in url else "User-agent: *\nDisallow:"
+    p = CrawlPolicy(replace(site(delay=3, maximum=4), asset_domains=("cdn.example.org",)), None,
+                    clock=lambda: 0, sleep=sleeps.append, robots_loader=robots)
+    p.before_request("https://www.saramin.co.kr/a")
+    with pytest.raises(RobotsDisallowed):
+        p.before_request("https://cdn.example.org/private.png", asset=True)
+    p.before_request("https://cdn.example.org/ok.png", asset=True)
+    assert calls == ["https://www.saramin.co.kr/robots.txt", "https://cdn.example.org/robots.txt"]
+    assert p.requests_made == 4
+    assert sleeps == [3, 3, 3]
+    with pytest.raises(RequestBudgetExceeded):
+        p.before_request("https://cdn.example.org/next.png", asset=True)
+    with pytest.raises(DomainNotAllowed):
+        p.before_request("https://cdn.example.org/detail")

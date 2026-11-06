@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
+from jobda.crawl.robots import normalize_robots
 from jobda.db.models import Site
 
 
@@ -16,6 +17,7 @@ class SiteConfig:
     request_delay_sec: float
     max_requests_per_run: int
     cache_ttl_hours: int
+    asset_domains: tuple[str, ...] = ()
 
     @classmethod
     def from_model(cls, site: Site) -> "SiteConfig":
@@ -27,6 +29,7 @@ class SiteConfig:
             site.request_delay_sec,
             site.max_requests_per_run,
             site.cache_ttl_hours,
+            tuple(site.asset_domains or []),
         )
 
 
@@ -55,6 +58,7 @@ class CrawlPolicy:
         robots_txt: str | None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        robots_loader: Callable[[str], str] | None = None,
     ):
         self.site = site
         self.clock = clock
@@ -62,16 +66,38 @@ class CrawlPolicy:
         self.requests_made = 0
         self._last_request: float | None = None
         self._robots: RobotFileParser | None = None
+        self.robots_loader = robots_loader
+        self._robots_by_origin: dict[str, RobotFileParser] = {}
         if robots_txt is not None:
             self._robots = RobotFileParser()
-            self._robots.parse(robots_txt.splitlines())
+            self._robots.parse(normalize_robots(robots_txt).splitlines())
+            self._robots_by_origin[f"https://{site.base_domain}"] = self._robots
 
-    def before_request(self, url: str) -> None:
+    def validate_url(self, url: str, *, asset: bool = False) -> None:
         parsed = urlsplit(url)
-        if parsed.scheme not in ("http", "https") or parsed.hostname != self.site.base_domain:
+        hosts = (self.site.base_domain, *self.site.asset_domains) if asset else (self.site.base_domain,)
+        if (parsed.scheme not in ("http", "https") or parsed.hostname not in hosts
+                or parsed.username or parsed.port not in (None, 80, 443)):
             raise DomainNotAllowed(url)
-        if self._robots is not None and not self._robots.can_fetch("*", url):
+
+    def before_request(self, url: str, *, asset: bool = False) -> None:
+        self.validate_url(url, asset=asset)
+        parsed = urlsplit(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        robots = self._robots_by_origin.get(origin)
+        if robots is None and self.robots_loader is not None:
+            # robots bootstrap has no recursive robots check, but consumes the same budget and delay.
+            self._reserve_request()
+            robots = RobotFileParser()
+            robots.parse(normalize_robots(self.robots_loader(origin + "/robots.txt")).splitlines())
+            self._robots_by_origin[origin] = robots
+            if parsed.hostname == self.site.base_domain:
+                self._robots = robots
+        if robots is not None and not robots.can_fetch("*", url):
             raise RobotsDisallowed(url)
+        self._reserve_request()
+
+    def _reserve_request(self) -> None:
         if self.requests_made >= self.site.max_requests_per_run:
             raise RequestBudgetExceeded()
         if self._last_request is not None:

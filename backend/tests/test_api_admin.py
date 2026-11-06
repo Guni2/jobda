@@ -107,3 +107,22 @@ def test_reactions_empty(client):
     assert body["top_recommended"] == []
     assert body["feedback"]["up"] == 0
     assert body["routes"] == {}
+
+
+def test_asset_domains_roundtrip(client):
+    data = dict(name="s", base_domain="example.org", list_url="https://example.org/jobs",
+                asset_domains=["cdn.example.org"])
+    response = client.post("/api/admin/sites", headers=HEADERS, json=data)
+    assert response.status_code == 200
+    assert response.json()["asset_domains"] == ["cdn.example.org"]
+    site_id = response.json()["id"]
+    data["asset_domains"] = []
+    assert client.put(f"/api/admin/sites/{site_id}", headers=HEADERS, json=data).json()["asset_domains"] == []
+
+
+def test_asset_domains_reject_urls(client):
+    response = client.post("/api/admin/sites", headers=HEADERS, json={
+        "name": "s", "base_domain": "example.org", "list_url": "https://example.org/jobs",
+        "asset_domains": ["https://evil.org/path"],
+    })
+    assert response.status_code == 422

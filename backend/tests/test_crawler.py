@@ -83,3 +83,104 @@ def test_images_saved(db, setup_crawl):
     raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "2"))
     assert len(raw.image_paths) == 1
     assert Path(raw.image_paths[0]).read_bytes() == b"image"
+
+
+def frame_setup(db, setup):
+    from jobda.db.models import CrawlPattern
+    site, _, driver, _, _, urls = setup
+    pattern = db.scalar(select(CrawlPattern).where(
+        CrawlPattern.site_id == site.id, CrawlPattern.page_type == "detail"))
+    pattern.fields = pattern.fields | {
+        "body_frame": "//iframe", "body": "//article", "body_images": "//article//img/@src"}
+    for i, url in enumerate(urls, 1):
+        driver.pages[url] += f'<iframe src="/frame/{i}"></iframe>'
+        driver.pages[f"https://{site.base_domain}/frame/{i}"] = (
+            '<article>실제 본문<img src="/body.png"></article>')
+    return pattern
+
+
+def test_frame_body_saved_and_parsed(db, setup_crawl):
+    from jobda.config import Settings
+    from jobda.db.models import ParsedPosting
+    from jobda.parse.ocr.fake import FakeOCR
+    from jobda.parse.step import parse_step
+    from jobda.pipeline.runner import Deps
+    frame_setup(db, setup_crawl)
+    assert execute(db, setup_crawl).fetched == 3
+    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
+    assert "실제 본문" in Path(raw.frame_html_path).read_text(encoding="utf-8")
+    deps = Deps(Settings(), None, FakeOCR(), None, None)
+    assert parse_step(db, setup_crawl[1], deps).out_count == 3
+    parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
+    assert parsed.fields["body"] == "실제 본문"
+    assert parsed.fields["company"] == "회사1"
+
+
+def test_frame_alone_change_resets_status(db, setup_crawl):
+    frame_setup(db, setup_crawl)
+    execute(db, setup_crawl)
+    site, _, driver, _, cache, _ = setup_crawl
+    frame_url = f"https://{site.base_domain}/frame/1"
+    cache.put(frame_url, "<article>수정 본문</article>")
+    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
+    raw.status = "parsed"
+    assert execute(db, setup_crawl).fetched == 1
+    assert raw.status == "fetched"
+
+
+def test_frame_requests_share_delay_budget(db, setup_crawl):
+    from dataclasses import replace
+    frame_setup(db, setup_crawl)
+    site, run, driver, config, cache, urls = setup_crawl
+    sleeps = []
+    policy = CrawlPolicy(replace(config, request_delay_sec=3, max_requests_per_run=3), None,
+                         clock=lambda: 0, sleep=sleeps.append)
+    result = crawl_site(db, site, driver, policy, cache, run.id)
+    assert driver.opened == [site.list_url, urls[0], f"https://{site.base_domain}/frame/1"]
+    assert policy.requests_made == 3
+    assert sleeps == [3, 3]
+    assert result.fetched == 0  # 이미지 요청 전 예산 소진
+
+
+def test_frame_robots_disallowed(db, setup_crawl):
+    frame_setup(db, setup_crawl)
+    site, run, driver, config, cache, _ = setup_crawl
+    policy = CrawlPolicy(config, "User-agent: *\nDisallow: /frame/")
+    result = crawl_site(db, site, driver, policy, cache, run.id)
+    assert result.skipped_robots == 3
+    assert not any("/frame/" in url for url in driver.opened)
+
+
+def test_asset_hosts_allowed_and_skipped(db, setup_crawl):
+    from dataclasses import replace
+    site, run, driver, config, cache, urls = setup_crawl
+    site.asset_domains = ["cdn.example.org"]
+    for url in urls:
+        driver.pages[url] += '<div class="body"><img src="https://cdn.example.org/a.png"><img src="https://evil.org/a.png"></div>'
+    driver.files["https://cdn.example.org/a.png"] = b"cdn"
+    policy = CrawlPolicy(replace(config, asset_domains=("cdn.example.org",)), None)
+    result = crawl_site(db, site, driver, policy, cache, run.id)
+    assert result.fetched == 3
+    assert result.skipped_images == 3
+    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
+    assert Path(raw.image_paths[0]).read_bytes() == b"cdn"
+
+
+def test_external_frame_rejected_without_request(db, setup_crawl):
+    from jobda.crawl.rules import DomainNotAllowed
+    frame_setup(db, setup_crawl)
+    setup_crawl[2].pages[setup_crawl[5][0]] = '<iframe src="https://evil.org/frame"></iframe>'
+    with pytest.raises(DomainNotAllowed):
+        execute(db, setup_crawl)
+    assert not any("evil.org" in u for u in setup_crawl[2].opened)
+
+
+def test_image_403_stops_site(db, setup_crawl, monkeypatch):
+    import httpx
+    def blocked(url):
+        response = httpx.Response(403, request=httpx.Request("GET", url))
+        response.raise_for_status()
+    monkeypatch.setattr(setup_crawl[2], "fetch_bytes", blocked)
+    result = execute(db, setup_crawl)
+    assert result.blocked == "image HTTP 403"
+    assert setup_crawl[5][2] not in setup_crawl[2].opened

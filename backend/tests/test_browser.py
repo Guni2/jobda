@@ -24,6 +24,21 @@ def test_fake_bytes():
     assert FakeDriver({}, {"image": b"abc"}).fetch_bytes("image") == b"abc"
 
 
+@pytest.mark.parametrize("status", [403, 429])
+def test_navigation_block_status_stops(status):
+    import json
+    from types import SimpleNamespace
+
+    from jobda.crawl.rules import CrawlBlocked
+    browser = SeleniumDriver.__new__(SeleniumDriver)
+    entry = {"message": json.dumps({"message": {"method": "Network.responseReceived", "params": {
+        "type": "Document", "response": {"status": status, "url": "https://example.com"}}}})}
+    logs = [[], [entry]]
+    browser._driver = SimpleNamespace(get=lambda url: None, get_log=lambda kind: logs.pop(0))
+    with pytest.raises(CrawlBlocked, match=str(status)):
+        browser.open("https://example.com")
+
+
 @pytest.mark.live
 def test_selenium_about_blank():
     driver = SeleniumDriver()

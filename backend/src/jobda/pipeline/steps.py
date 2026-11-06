@@ -1,13 +1,12 @@
 from datetime import UTC, datetime
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import crawl_site
-from jobda.crawl.robots import normalize_robots
-from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, SiteConfig
+from jobda.crawl.documents import make_policy
+from jobda.crawl.rules import CrawlBlocked, RobotsDisallowed, SiteConfig
 from jobda.db.models import PipelineRun, Site
 from jobda.index.indexer import index_step
 from jobda.parse.step import parse_step
@@ -25,21 +24,7 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
         fixture_mode = (deps.settings.data_dir / ".fixture-mode").exists()
         cache_root = "fixtures" if fixture_mode else "raw"
         cache = PageCache(deps.settings.data_dir / cache_root / str(site.id), site.cache_ttl_hours)
-        robots_url = f"https://{site.base_domain}/robots.txt"
-        robots = ("User-agent: *\nDisallow:" if (deps.settings.data_dir / ".fixture-mode").exists()
-                  else cache.get(robots_url))
-        if robots is None:
-            response = httpx.get(robots_url, timeout=20, follow_redirects=False)
-            if response.status_code in (403, 429):
-                result.failed_count += 1
-                result.meta["blocked"][site.name] = str(response.status_code)
-                continue
-            response.raise_for_status()
-            robots = response.text
-            cache.put(robots_url, robots)
-        policy = CrawlPolicy(SiteConfig.from_model(site), normalize_robots(robots))
-        site.robots_checked_at = datetime.now(UTC)
-        site.robots_allowed = policy._robots.can_fetch("*", site.list_url) if policy._robots else False
+        policy = make_policy(SiteConfig.from_model(site), cache, fixtures=fixture_mode)
         driver = deps.driver_factory()
         try:
             crawled = crawl_site(db, site, driver, policy, cache, run.id)
@@ -49,12 +34,19 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
             result.skipped_count += crawled.unchanged + crawled.skipped_robots
             result.meta["by_site"][site.name] = crawled.fetched
             result.meta["listed"] += crawled.listed
+            result.meta["skipped_images"] = result.meta.get("skipped_images", 0) + crawled.skipped_images
+            result.meta.setdefault("budget_exhausted", {})[site.name] = crawled.budget_exhausted
             if crawled.blocked:
                 result.meta["blocked"][site.name] = crawled.blocked
         except CrawlBlocked as exc:
             result.failed_count += 1
             result.meta["blocked"][site.name] = exc.reason
+        except RobotsDisallowed:
+            result.skipped_count += 1
+            result.meta["skipped_robots"] = result.meta.get("skipped_robots", 0) + 1
         finally:
+            site.robots_checked_at = datetime.now(UTC)
+            site.robots_allowed = policy._robots.can_fetch("*", site.list_url) if policy._robots else False
             driver.close()
     return result
 
