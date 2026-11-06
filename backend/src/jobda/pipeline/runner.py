@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 from jobda.config import Settings
 from jobda.crawl.browser import BrowserDriver, SeleniumDriver
 from jobda.db.models import PipelineRun, PipelineStepRun
+from jobda.index.embedder import make_embedder
 from jobda.llm.openai_client import make_llm
 from jobda.parse.ocr.base import OCREngine
 from jobda.parse.ocr.easyocr import EasyOCREngine
 from jobda.parse.ocr.fake import FakeOCR
 from jobda.parse.ocr.paddle import PaddleOCREngine
+from jobda.pipeline.fixtures import fixture_driver
 
 
 @dataclass
@@ -38,11 +40,11 @@ class Deps:
 def build_deps(settings: Settings) -> Deps:
     return Deps(
         settings,
-        SeleniumDriver,
+        fixture_driver if (settings.data_dir / ".fixture-mode").exists() else SeleniumDriver,
         (FakeOCR() if settings.ocr_engine == "fake" else
          EasyOCREngine() if settings.ocr_engine == "easyocr" else PaddleOCREngine()),
         make_llm(settings),
-        None,
+        make_embedder(settings),
     )
 
 

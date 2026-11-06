@@ -1,0 +1,50 @@
+[
+  {
+    "name": "사람인",
+    "base_domain": "www.saramin.co.kr",
+    "list_url": "https://www.saramin.co.kr/list",
+    "patterns": [
+      {
+        "page_type": "list",
+        "fields": {
+          "job_link": "//a[@class=\"job\"]"
+        }
+      },
+      {
+        "page_type": "detail",
+        "fields": {
+          "company": "//div[@class=\"company\"]",
+          "title": "//h1",
+          "posted_at": "//time[@class=\"posted\"]",
+          "deadline": "//time[@class=\"deadline\"]",
+          "body": "//div[@class=\"body\"]",
+          "body_images": "//div[@class=\"body\"]//img/@src"
+        }
+      }
+    ]
+  },
+  {
+    "name": "잡코리아",
+    "base_domain": "www.jobkorea.co.kr",
+    "list_url": "https://www.jobkorea.co.kr/list",
+    "patterns": [
+      {
+        "page_type": "list",
+        "fields": {
+          "job_link": "//a[@class=\"job\"]"
+        }
+      },
+      {
+        "page_type": "detail",
+        "fields": {
+          "company": "//div[@class=\"company\"]",
+          "title": "//h1",
+          "posted_at": "//time[@class=\"posted\"]",
+          "deadline": "//time[@class=\"deadline\"]",
+          "body": "//div[@class=\"body\"]",
+          "body_images": "//div[@class=\"body\"]//img/@src"
+        }
+      }
+    ]
+  }
+]

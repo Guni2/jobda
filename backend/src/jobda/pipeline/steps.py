@@ -8,6 +8,7 @@ from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import crawl_site
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, SiteConfig
 from jobda.db.models import PipelineRun, Site
+from jobda.index.indexer import index_step
 from jobda.parse.step import parse_step
 from jobda.pipeline.runner import STEP_REGISTRY, Deps, StepResult
 from jobda.refine.dedup import dedup_step
@@ -20,9 +21,12 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
         stmt = stmt.where(Site.name == site_name)
     result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}})
     for site in db.scalars(stmt).all():
-        cache = PageCache(deps.settings.data_dir / "raw" / str(site.id), site.cache_ttl_hours)
+        fixture_mode = (deps.settings.data_dir / ".fixture-mode").exists()
+        cache_root = "fixtures" if fixture_mode else "raw"
+        cache = PageCache(deps.settings.data_dir / cache_root / str(site.id), site.cache_ttl_hours)
         robots_url = f"https://{site.base_domain}/robots.txt"
-        robots = cache.get(robots_url)
+        robots = ("User-agent: *\nDisallow:" if (deps.settings.data_dir / ".fixture-mode").exists()
+                  else cache.get(robots_url))
         if robots is None:
             response = httpx.get(robots_url, timeout=20, follow_redirects=False)
             if response.status_code in (403, 429):
@@ -63,3 +67,5 @@ STEP_REGISTRY["parse"] = parse_step
 STEP_REGISTRY["dedup"] = dedup_step
 
 STEP_REGISTRY["refine"] = refine_step
+
+STEP_REGISTRY["index"] = index_step

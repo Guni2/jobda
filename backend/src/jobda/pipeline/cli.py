@@ -14,9 +14,15 @@ SITE_NAMES = {"saramin": "사람인", "jobkorea": "잡코리아", "all": None}
 
 
 @app.command()
-def seed() -> None:
+def seed(fixtures: bool = False) -> None:
+    marker = get_settings().data_dir / ".fixture-mode"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    if fixtures:
+        marker.touch()
+    else:
+        marker.unlink(missing_ok=True)
     with SessionLocal() as db:
-        sites = load_seed_sites(db, Path("seeds/sites.json"))
+        sites = load_seed_sites(db, Path("seeds/fixtures.json" if fixtures else "seeds/sites.json"))
         db.commit()
         typer.echo(f"Seeded {len(sites)} sites")
 
