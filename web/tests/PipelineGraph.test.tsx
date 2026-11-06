@@ -1,0 +1,32 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { PipelineGraph } from "@/components/admin/PipelineGraph";
+import type { Overview, Step } from "@/lib/types";
+
+export const overview: Overview = {
+  date: "2026-11-06", kpis: {collected: 10, refined: 8, stored: 8, failed: 2, searchable: 8, total_jobs: 8},
+  by_site: {"사람인": 10}, daily: [], last_run: null,
+  steps: (["crawl", "parse", "dedup", "refine", "index"] as Step[]).map(step => ({
+    step, in_count: 10, out_count: 8, failed_count: 2, skipped_count: 0, duration_ms: 100,
+    cost_usd: null, status: step === "refine" ? "partial" : "done", meta: {},
+  })),
+};
+function media(matches: boolean) {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({matches, addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+}
+test("six nodes, partial status, select refine", async () => {
+  media(false);
+  const select = vi.fn();
+  const user = userEvent.setup();
+  render(<PipelineGraph overview={overview} selected="crawl" onSelect={select}/>);
+  expect(screen.getAllByTestId("pipeline-node")).toHaveLength(6);
+  expect(screen.getByRole("button", {name:/LLM 정제/}).querySelector(".state-dot")).toHaveClass("partial");
+  await user.click(screen.getByRole("button", {name:/LLM 정제/}));
+  expect(select).toHaveBeenCalledWith("refine");
+});
+test("reduced motion stops flow animation", () => {
+  media(true);
+  const {container} = render(<PipelineGraph overview={overview} selected="crawl" onSelect={() => {}}/>);
+  expect(container.querySelector(".flow")).toHaveStyle({animation: "none"});
+});
