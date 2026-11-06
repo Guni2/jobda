@@ -1,0 +1,52 @@
+from functools import partial
+from pathlib import Path
+
+import typer
+
+from jobda.config import get_settings
+from jobda.crawl.crawler import load_seed_sites
+from jobda.db.session import SessionLocal
+from jobda.pipeline.runner import STEP_REGISTRY, build_deps, run_pipeline
+from jobda.pipeline.steps import crawl_step
+
+app = typer.Typer()
+SITE_NAMES = {"saramin": "사람인", "jobkorea": "잡코리아", "all": None}
+
+
+@app.command()
+def seed() -> None:
+    with SessionLocal() as db:
+        sites = load_seed_sites(db, Path("seeds/sites.json"))
+        db.commit()
+        typer.echo(f"Seeded {len(sites)} sites")
+
+
+def execute(steps: list[str], site: str) -> None:
+    if site not in SITE_NAMES:
+        raise typer.BadParameter("site must be saramin, jobkorea or all")
+    previous = STEP_REGISTRY.get("crawl")
+    STEP_REGISTRY["crawl"] = partial(crawl_step, site_name=SITE_NAMES[site])
+    try:
+        with SessionLocal() as db:
+            result = run_pipeline(db, steps, build_deps(get_settings()))
+            typer.echo(f"run={result.id} status={result.status}")
+            if result.status == "failed":
+                raise typer.Exit(1)
+    finally:
+        if previous is not None:
+            STEP_REGISTRY["crawl"] = previous
+
+
+@app.command()
+def crawl(site: str = "all") -> None:
+    execute(["crawl"], site)
+
+
+@app.command("run-all")
+def run_all(site: str = "all") -> None:
+    execute(["crawl", "parse", "dedup", "refine", "index"], site)
+
+
+@app.command()
+def run(steps: str) -> None:
+    execute(steps.split(","), "all")
