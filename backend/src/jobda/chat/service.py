@@ -1,0 +1,170 @@
+import json
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session
+
+from jobda.chat.budget import BudgetGuard
+from jobda.chat.faq import search_faq
+from jobda.chat.guard import filter_answer_ids
+from jobda.chat.router import LLMRouter, Route, Router
+from jobda.chat.slots import Slots, extract_slots
+from jobda.db.models import ChatLog, Job
+from jobda.index.embedder import Embedder
+from jobda.llm.base import LLMClient
+from jobda.refine.refiner import _TrackedClient
+from jobda.refine.regions import RegionNormalizer
+from jobda.search.filters import SearchFilters
+from jobda.search.hybrid import hybrid_search
+
+
+class ReasonOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: int
+    reason: str
+
+
+class AnswerOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer_text: str
+    job_ids: list[int]
+    reasons: list[ReasonOut]
+
+
+class SmalltalkOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer_text: str
+
+
+@dataclass
+class JobCardData:
+    job: Job
+    reason: str
+    matched_skills: list[str]
+
+
+@dataclass
+class ChatResult:
+    answer: str
+    route: Route
+    slots: Slots
+    cards: list[JobCardData]
+    chat_log_id: int
+
+
+class ChatService:
+    def __init__(
+        self,
+        db: Session,
+        router: Router,
+        llm: LLMClient,
+        embedder: Embedder,
+        regions: RegionNormalizer,
+        budget: BudgetGuard,
+    ):
+        self.db, self.embedder, self.regions, self.budget = db, embedder, regions, budget
+        self.llm = _TrackedClient(llm)
+        self.router = LLMRouter(self.llm) if isinstance(router, LLMRouter) else router
+
+    def handle(
+        self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None
+    ) -> ChatResult:
+        started = time.monotonic()
+        self.llm.cost, self.llm.latency = 0.0, 0
+        decision = self.router.route(message, history)
+        slots = prev_slots or Slots()
+        cards: list[JobCardData] = []
+        retrieved: list[int] = []
+        times: dict[str, int] = {"route": decision.latency_ms}
+        if decision.route == "recommend":
+            t = time.monotonic()
+            slots = extract_slots(self.llm, message, slots)
+            times["slots"] = int((time.monotonic() - t) * 1000)
+            if not slots.is_searchable():
+                answer = "어떤 직무나 기술을 찾으시는지 알려주시면 맞는 공고를 찾아볼게요."
+            else:
+                sido, sigungu = self.regions.normalize(slots.location or "")
+                filters = SearchFilters(sido, sigungu, slots.career_years, slots.employment_type)
+                t = time.monotonic()
+                hits = hybrid_search(
+                    self.db,
+                    self.embedder,
+                    " ".join(filter(None, [slots.job_category, *slots.skills])),
+                    slots.skills,
+                    filters,
+                )
+                times["search"] = int((time.monotonic() - t) * 1000)
+                retrieved = [h.job_id for h in hits]
+                jobs = [job for h in hits[:5] if (job := self.db.get(Job, h.job_id)) is not None]
+                reasons: dict[int, str] = {}
+                if not jobs:
+                    answer = "조건에 맞는 공고를 찾지 못했어요. 지역이나 경력 조건을 조금 넓혀 볼까요?"
+                    selected = []
+                elif not self.budget.allow():
+                    answer, selected = "지금은 간단 모드로 검색 결과만 보여드려요.", [j.id for j in jobs]
+                else:
+                    t = time.monotonic()
+                    out = self.llm.structured(
+                        "제공된 공고만 근거로 추천하세요. 없는 공고·사실을 만들지 마세요. "
+                        "job_ids와 reasons는 제공된 ID만 사용하세요.",
+                        json.dumps(
+                            {
+                                "message": message,
+                                "jobs": [
+                                    {
+                                        "id": j.id,
+                                        "company": j.company,
+                                        "title": j.title,
+                                        "skills": j.required_skills,
+                                        "responsibilities": j.responsibilities,
+                                    }
+                                    for j in jobs
+                                ],
+                            },
+                            ensure_ascii=False,
+                        ),
+                        AnswerOut,
+                    ).value
+                    answer = out.answer_text
+                    selected = filter_answer_ids(out.job_ids, [j.id for j in jobs])[:5]
+                    reasons = {r.job_id: r.reason for r in out.reasons if r.job_id in selected}
+                    times["answer"] = int((time.monotonic() - t) * 1000)
+                by_id = {j.id: j for j in jobs}
+                cards = [
+                    JobCardData(
+                        by_id[i],
+                        reasons.get(i, ""),
+                        [s for s in by_id[i].required_skills if s in slots.skills],
+                    )
+                    for i in selected
+                ]
+        elif not self.budget.allow():
+            answer = "지금은 사용량이 많아 잠시 후 다시 시도해 주세요."
+        elif decision.route == "faq":
+            faq = search_faq(self.db, self.embedder, message)
+            answer = faq.answer if faq else "관련 안내를 찾지 못했어요."
+        elif decision.route == "smalltalk":
+            answer = self.llm.structured(
+                "채용 추천 도우미로서 한국어로 한 문장 인사하세요.", message, SmalltalkOut
+            ).value.answer_text
+        else:
+            answer = "잡다는 채용공고 추천만 도와드려요."
+        times["total"] = int((time.monotonic() - started) * 1000)
+        log = ChatLog(
+            session_id=session_id,
+            user_message=message,
+            route=decision.route,
+            route_confidence=decision.confidence,
+            router_name=decision.router_name,
+            slots=slots.model_dump(),
+            retrieved_job_ids=retrieved,
+            answer_job_ids=[c.job.id for c in cards],
+            answer=answer,
+            latency_ms=times,
+            cost_usd=self.llm.cost,
+        )
+        self.db.add(log)
+        self.db.flush()
+        return ChatResult(answer, decision.route, slots, cards, log.id)

@@ -1,45 +1,13 @@
 from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import select, text
 
-from jobda.db.models import Job, JobChunk, RawPosting, Site
+from jobda.db.models import Job, JobChunk
 from jobda.index.embedder import FakeEmbedder
 from jobda.search.filters import SearchFilters, apply_filters
 from jobda.search.hybrid import rrf_merge
 from jobda.search.keyword import keyword_search
 from jobda.search.vector import Hit, vector_search
-
-
-@pytest.fixture
-def add_job(db):
-    site = Site(name="site", base_domain="site", list_url="u")
-    db.add(site)
-    db.flush()
-    count = [0]
-
-    def add(**overrides):
-        count[0] += 1
-        raw = RawPosting(site_id=site.id, source_id=str(count[0]), url="u", raw_hash="h", status="indexed")
-        db.add(raw)
-        db.flush()
-        values = dict(
-            company="A",
-            title="백엔드",
-            job_category="백엔드",
-            location_sido="서울",
-            location_sigungu="강남구",
-            career_type="신입",
-            required_skills=["Python"],
-            deadline=None,
-            source_url="https://site/1",
-        )
-        job = Job(raw_id=raw.id, site_id=site.id, **(values | overrides))
-        db.add(job)
-        db.flush()
-        return job
-
-    return add
 
 
 def test_filter_excludes_other_region_and_expired(db, add_job):
