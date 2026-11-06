@@ -167,11 +167,11 @@ def test_asset_hosts_allowed_and_skipped(db, setup_crawl):
 
 
 def test_external_frame_rejected_without_request(db, setup_crawl):
-    from jobda.crawl.rules import DomainNotAllowed
     frame_setup(db, setup_crawl)
     setup_crawl[2].pages[setup_crawl[5][0]] = '<iframe src="https://evil.org/frame"></iframe>'
-    with pytest.raises(DomainNotAllowed):
-        execute(db, setup_crawl)
+    result = execute(db, setup_crawl)
+    assert result.errors == 1
+    assert result.fetched == 2
     assert not any("evil.org" in u for u in setup_crawl[2].opened)
 
 
@@ -199,3 +199,40 @@ def test_crawl_step_unchanged_is_not_skipped(db, setup_crawl, monkeypatch, tmp_p
     assert result.meta["unchanged"] == 3
     assert result.skipped_count == 0
     assert result.out_count == 0
+
+
+def test_partial_site_failure_keeps_saved_counts(db, setup_crawl, monkeypatch, tmp_path):
+    import httpx
+
+    from jobda.config import Settings
+    from jobda.pipeline import steps
+    from jobda.pipeline.runner import Deps
+    site, run, driver, _, _, urls = setup_crawl
+    site.request_delay_sec = 0
+    original = driver.open
+    def open_url(url):
+        if url == urls[1]:
+            raise httpx.ReadTimeout("test timeout")
+        original(url)
+    monkeypatch.setattr(driver, "open", open_url)
+    monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
+    result = steps.crawl_step(db, run, Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None),
+                              site.name)
+    assert result.in_count == 3
+    assert result.out_count == db.scalar(select(func.count()).select_from(RawPosting)) == 2
+    assert result.failed_count == 1
+
+
+def test_newly_allowed_images_reparse_unchanged_html(db, setup_crawl):
+    from dataclasses import replace
+    site, run, driver, config, cache, urls = setup_crawl
+    for url in urls:
+        driver.pages[url] += '<div class="body"><img src="https://cdn.example.org/body.png"></div>'
+    driver.files["https://cdn.example.org/body.png"] = b"cdn image"
+    assert execute(db, setup_crawl).fetched == 3
+    site.asset_domains = ["cdn.example.org"]
+    policy = CrawlPolicy(replace(config, asset_domains=("cdn.example.org",)), None)
+    result = crawl_site(db, site, driver, policy, cache, run.id)
+    assert result.fetched == 3
+    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
+    assert len(raw.image_paths) == 1

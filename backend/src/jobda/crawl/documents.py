@@ -12,6 +12,10 @@ from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, DomainNotAllowed, Robot
 from jobda.crawl.xpath import apply_xpath
 
 
+class RenderWaitFailed(RuntimeError):
+    pass
+
+
 def make_policy(config: SiteConfig, cache: PageCache, *, fixtures: bool = False) -> CrawlPolicy:
     def load_robots(url: str) -> str:
         cached = cache.get(url)
@@ -56,8 +60,9 @@ class DocumentFetcher:
             self.driver.open(url)
             self.policy.validate_url(self.driver.current_url())
             self.policy.check_page(self.driver.page_source(), self.driver.title())
-            if wait_for:
-                self.driver.wait_for(wait_for, 10)
+            if wait_for and not self.driver.wait_for(wait_for, 10):
+                self.policy.check_page(self.driver.page_source(), self.driver.title())
+                raise RenderWaitFailed("render wait failed")
             text = self.driver.page_source()
             if 'id="main-frame-error"' in text.replace("'", '"'):
                 raise RuntimeError("browser network error")

@@ -65,6 +65,28 @@ class SeleniumDriver:
             options.add_argument(argument)
         self._driver = webdriver.Chrome(options=options)
         self._driver.set_page_load_timeout(page_load_timeout)
+        # Prevent automatic iframe/image downloads from preceding application policy checks.
+        self._devtools, self._connection = self._driver.start_devtools()
+        self._main_frame = self._driver.execute_cdp_cmd("Page.getFrameTree", {})["frameTree"]["frame"]["id"]
+        self._connection.add_callback(  # type: ignore[no-untyped-call]
+            self._devtools.fetch.RequestPaused, self._handle_request
+        )
+        self._connection.execute(self._devtools.fetch.enable())  # type: ignore[no-untyped-call]
+
+    def _automatic_content(self, kind: str, frame_id: str) -> bool:
+        return kind in {"image", "iframe", "frame", "object", "embed"} or (
+            kind == "document" and frame_id != self._main_frame
+        )
+
+    def _handle_request(self, request: Any) -> None:
+        fetch = self._devtools.fetch
+        if self._automatic_content(request.resource_type.value.lower(), request.frame_id):
+            command = fetch.fail_request(
+                request.request_id, self._devtools.network.ErrorReason.BLOCKED_BY_CLIENT
+            )
+        else:
+            command = fetch.continue_request(request.request_id)
+        self._connection.execute(command)  # type: ignore[no-untyped-call]
 
     def open(self, url: str) -> None:
         self._driver.get_log("performance")  # type: ignore[no-untyped-call]

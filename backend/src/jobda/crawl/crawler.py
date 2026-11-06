@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from jobda.crawl.browser import BrowserDriver
 from jobda.crawl.cache import PageCache
-from jobda.crawl.documents import DocumentFetcher
+from jobda.crawl.documents import DocumentFetcher, RenderWaitFailed
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, RequestBudgetExceeded, RobotsDisallowed
 from jobda.crawl.xpath import extract_links, extract_source_id
 from jobda.db.models import CrawlPattern, RawPosting, Site
@@ -42,7 +42,11 @@ def crawl_site(
     listing = by_type["list"]
     detail = by_type["detail"]
     fetcher = DocumentFetcher(driver, policy, cache)
-    html = fetcher.html(site.list_url, listing.fields["job_link"])
+    try:
+        html = fetcher.html(site.list_url, listing.fields["job_link"])
+    except RenderWaitFailed as exc:
+        result.errors = 1
+        raise ListPatternEmpty(result) from exc
     links = extract_links(html, listing.fields["job_link"], site.list_url)
     if not links:
         result.errors = 1
@@ -58,16 +62,18 @@ def crawl_site(
             doc = fetcher.detail(url, detail.fields)
             result.skipped_images += doc.skipped_images
             raw_hash = doc.raw_hash
+            image_paths = [Path(path).as_posix() for path in doc.image_paths]
             if raw is None:
                 raw = RawPosting(site_id=site.id, source_id=source_id, url=url, raw_hash=raw_hash)
                 db.add(raw)
-            elif raw.raw_hash == raw_hash and raw.pattern_version == detail.version:
+            elif (raw.raw_hash == raw_hash and raw.pattern_version == detail.version
+                  and [Path(path).as_posix() for path in raw.image_paths] == image_paths):
                 result.unchanged += 1
                 continue
             raw.raw_hash = raw_hash
             raw.html_path = cache._path(url, ".html").as_posix()
             raw.frame_html_path = cache._path(doc.frame_url, ".html").as_posix() if doc.frame_url else None
-            raw.image_paths = [Path(path).as_posix() for path in doc.image_paths]
+            raw.image_paths = image_paths
             raw.status = "fetched"
             raw.crawl_status = "ok"
             raw.pattern_version = detail.version
@@ -88,6 +94,9 @@ def crawl_site(
         except RequestBudgetExceeded:
             result.budget_exhausted = True
             break
+        except Exception:
+            # Preserve already collected records and their counters, and try the next listed posting.
+            result.errors += 1
     db.flush()
     return result
 

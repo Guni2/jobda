@@ -52,6 +52,68 @@ def test_navigation_network_error_is_not_cached(tmp_path):
     assert cache.get("https://example.com") is None
 
 
+def test_failed_render_wait_does_not_poison_cache(tmp_path):
+    from jobda.crawl.cache import PageCache
+    from jobda.crawl.documents import DocumentFetcher
+    from jobda.crawl.rules import CrawlPolicy, SiteConfig
+    url = "https://example.com"
+    driver = FakeDriver({url: "<html>loading</html>"})
+    cache = PageCache(tmp_path, 24)
+    policy = CrawlPolicy(SiteConfig(1, "s", "example.com", url, 0, 100, 24), None)
+    fetcher = DocumentFetcher(driver, policy, cache)
+    with pytest.raises(RuntimeError, match="render wait failed"):
+        fetcher.html(url, "//a")
+    assert cache.get(url) is None
+    driver.pages[url] = "<html><a>ready</a></html>"
+    assert "ready" in fetcher.html(url, "//a")
+    assert len(driver.opened) == 2
+
+
+@pytest.mark.parametrize("kind", ["image", "iframe", "frame", "object", "embed"])
+def test_browser_automatic_images_and_frames_are_blocked(kind):
+    driver = SeleniumDriver.__new__(SeleniumDriver)
+    driver._main_frame = "main"
+    assert driver._automatic_content(kind, "main")
+    assert driver._automatic_content("document", "child-frame")
+    assert not driver._automatic_content("document", "main")
+
+
+@pytest.mark.live
+def test_browser_only_explicitly_opens_frames_and_images():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    requests = []
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b'<html><body><h1>ready</h1><img src="/auto-image">'
+                             b'<iframe src="/auto-frame"></iframe></body></html>')
+        def log_message(self, *args):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    driver = SeleniumDriver()
+    root = f"http://127.0.0.1:{server.server_port}"
+    try:
+        driver.open(root + "/")
+        assert driver.wait_for("//iframe", 3)
+        assert "/auto-frame" not in requests
+        assert "/auto-image" not in requests
+        driver.open(root + "/auto-frame")
+        assert driver.wait_for("//h1", 3)
+        assert "/auto-frame" in requests
+        assert driver.fetch_bytes(root + "/explicit-image")
+        assert "/explicit-image" in requests
+    finally:
+        driver.close()
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.mark.live
 def test_selenium_about_blank():
     driver = SeleniumDriver()
