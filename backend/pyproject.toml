@@ -21,7 +21,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ml = ["paddleocr>=2.7", "paddlepaddle>=2.6", "sentence-transformers>=3.0"]
+paddle = ["easyocr>=1.7", "pillow>=10"]
+ml = ["easyocr>=1.7", "pillow>=10", "torchvision>=0.20", "sentence-transformers>=3.0", "torch>=2"]
 
 [project.scripts]
 jobda = "jobda.pipeline.cli:app"
@@ -53,3 +54,13 @@ python_version = "3.12"
 strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
+
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # TODO(verify-docs): Verify model token prices before using a real API key.
     openai_price_in_per_mtok: float = 2.5
     openai_price_out_per_mtok: float = 10.0
-    ocr_engine: Literal["fake", "paddle"] = "fake"
+    ocr_engine: Literal["fake", "paddle", "easyocr"] = "fake"
     embedder: Literal["fake", "bge-m3"] = "fake"
     data_dir: Path = Path("../data")
     crawl_default_delay_sec: float = 3.0

@@ -9,6 +9,10 @@ from sqlalchemy.orm import Session
 from jobda.config import Settings
 from jobda.crawl.browser import BrowserDriver, SeleniumDriver
 from jobda.db.models import PipelineRun, PipelineStepRun
+from jobda.parse.ocr.base import OCREngine
+from jobda.parse.ocr.easyocr import EasyOCREngine
+from jobda.parse.ocr.fake import FakeOCR
+from jobda.parse.ocr.paddle import PaddleOCREngine
 
 
 @dataclass
@@ -25,13 +29,20 @@ class StepResult:
 class Deps:
     settings: Settings
     driver_factory: Callable[[], BrowserDriver]
-    ocr: Any
+    ocr: OCREngine
     llm: Any
     embedder: Any
 
 
 def build_deps(settings: Settings) -> Deps:
-    return Deps(settings, SeleniumDriver, None, None, None)
+    return Deps(
+        settings,
+        SeleniumDriver,
+        (FakeOCR() if settings.ocr_engine == "fake" else
+         EasyOCREngine() if settings.ocr_engine == "easyocr" else PaddleOCREngine()),
+        None,
+        None,
+    )
 
 
 StepFn = Callable[[Session, PipelineRun, Deps], StepResult]
