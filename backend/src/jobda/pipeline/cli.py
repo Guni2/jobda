@@ -90,7 +90,7 @@ def run_all(site: str = "all") -> None:
 
 
 @app.command()
-def run(steps: str) -> None:
+def run(steps: str = typer.Option(..., "--steps")) -> None:
     execute(steps.split(","), "all")
 
 faq_app = typer.Typer()

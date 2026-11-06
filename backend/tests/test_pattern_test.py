@@ -49,6 +49,18 @@ def test_budget_reports_untested_rows_as_failures(db, crawl_fixture):
     assert len(result.rows) == 3
 
 
+def test_challenge_stops_remaining_details(db, crawl_fixture):
+    from jobda.crawl.pattern_test import test_site_patterns as check
+    site, _, driver, config, cache, urls = crawl_fixture
+    driver.pages[urls[0]] = "<html>captcha</html>"
+    result = check(db, site, driver, CrawlPolicy(config, None), cache)
+    assert result.blocked == "captcha"
+    assert result.tested == 0
+    assert len(result.rows) == 3
+    assert urls[1] not in driver.opened
+    assert result.summary()["fields"]["company"]["rate"] == 0
+
+
 def test_cli_only_save_persists_summary(db, tmp_path, monkeypatch):
     from contextlib import contextmanager
 

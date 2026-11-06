@@ -27,10 +27,11 @@ def parse_step(db: Session, run: PipelineRun, deps: Deps) -> StepResult:
             if pattern is None or raw.html_path is None:
                 raise ValueError("missing detail pattern or HTML")
             frame_html = (
-                Path(raw.frame_html_path).read_text(encoding="utf-8") if raw.frame_html_path else None
+                Path(raw.frame_html_path.replace("\\", "/")).read_text(encoding="utf-8")
+                if raw.frame_html_path else None
             )
             fields, missing = extract_fields(
-                Path(raw.html_path).read_text(encoding="utf-8"), pattern.fields, frame_html
+                Path(raw.html_path.replace("\\", "/")).read_text(encoding="utf-8"), pattern.fields, frame_html
             )
             required_missing = [name for name in REQUIRED_FIELDS if name in missing]
             if required_missing:
@@ -38,7 +39,7 @@ def parse_step(db: Session, run: PipelineRun, deps: Deps) -> StepResult:
                 raw.error = "missing: " + ", ".join(required_missing)
                 result.failed_count += 1
                 continue
-            ocr = [deps.ocr.extract(Path(path).read_bytes()) for path in raw.image_paths]
+            ocr = [deps.ocr.extract(Path(path.replace("\\", "/")).read_bytes()) for path in raw.image_paths]
             parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
             if parsed is None:
                 parsed = ParsedPosting(raw_id=raw.id)

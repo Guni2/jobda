@@ -38,6 +38,4 @@ def extract_source_id(url: str, site_name: str) -> str:
     match = re.search(pattern, url) if pattern else None
     return match.group(1) if match else sha1(url.encode()).hexdigest()[:16]
 
-# TODO(verify-docs): JobKorea #details-section is an IframeViewer; inner body/image XPath awaits studio.
 # TODO(verify-docs): Seed posted_at currently selects the application start date, not a verified publish date.
-# Saramin CDN images remain outside the registered domain and must not be fetched.

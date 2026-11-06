@@ -65,9 +65,9 @@ def crawl_site(
                 result.unchanged += 1
                 continue
             raw.raw_hash = raw_hash
-            raw.html_path = str(cache._path(url, ".html"))
-            raw.frame_html_path = str(cache._path(doc.frame_url, ".html")) if doc.frame_url else None
-            raw.image_paths = doc.image_paths
+            raw.html_path = cache._path(url, ".html").as_posix()
+            raw.frame_html_path = cache._path(doc.frame_url, ".html").as_posix() if doc.frame_url else None
+            raw.image_paths = [Path(path).as_posix() for path in doc.image_paths]
             raw.status = "fetched"
             raw.crawl_status = "ok"
             raw.pattern_version = detail.version

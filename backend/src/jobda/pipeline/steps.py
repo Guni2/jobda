@@ -44,6 +44,9 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
         except RobotsDisallowed:
             result.skipped_count += 1
             result.meta["skipped_robots"] = result.meta.get("skipped_robots", 0) + 1
+        except Exception as exc:
+            result.failed_count += 1
+            result.meta.setdefault("site_errors", {})[site.name] = type(exc).__name__
         finally:
             site.robots_checked_at = datetime.now(UTC)
             site.robots_allowed = policy._robots.can_fetch("*", site.list_url) if policy._robots else False

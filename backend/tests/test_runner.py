@@ -34,3 +34,14 @@ def test_exception_stops_run(db, monkeypatch):
     assert step.meta["error"]
     assert step.failed_count == 0
     assert not called
+
+
+def test_run_cli_steps_option(monkeypatch):
+    from typer.testing import CliRunner
+
+    from jobda.pipeline import cli
+    called = []
+    monkeypatch.setattr(cli, "execute", lambda steps, site: called.append((steps, site)))
+    result = CliRunner().invoke(cli.app, ["run", "--steps", "parse,dedup"])
+    assert result.exit_code == 0, result.output
+    assert called == [(["parse", "dedup"], "all")]

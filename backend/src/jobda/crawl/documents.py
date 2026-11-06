@@ -59,6 +59,8 @@ class DocumentFetcher:
             if wait_for:
                 self.driver.wait_for(wait_for, 10)
             text = self.driver.page_source()
+            if 'id="main-frame-error"' in text.replace("'", '"'):
+                raise RuntimeError("browser network error")
             self.policy.check_page(text, self.driver.title())
             self.cache.put(url, text)
         else:

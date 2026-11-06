@@ -3,7 +3,8 @@
     "name": "사람인",
     "base_domain": "www.saramin.co.kr",
     "list_url": "https://www.saramin.co.kr/zf_user/search?searchword=%EA%B0%9C%EB%B0%9C%EC%9E%90",
-    "enabled": false,
+    "enabled": true,
+    "asset_domains": ["www.saraminimage.co.kr"],
     "patterns": [
       {
         "page_type": "list",
@@ -21,6 +22,7 @@
           "posted_at": "//dl[contains(concat(' ', normalize-space(@class), ' '), ' info_period ')]/dt[normalize-space(.)='시작일']/following-sibling::dd[1]",
           "deadline": "//dl[contains(concat(' ', normalize-space(@class), ' '), ' info_period ')]/dt[normalize-space(.)='마감일']/following-sibling::dd[1]",
           "body": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]",
+          "wait_for": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]",
           "body_images": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]//img/@src"
         }
       }
@@ -30,7 +32,8 @@
     "name": "잡코리아",
     "base_domain": "www.jobkorea.co.kr",
     "list_url": "https://www.jobkorea.co.kr/Search/?stext=%EA%B0%9C%EB%B0%9C%EC%9E%90",
-    "enabled": false,
+    "enabled": true,
+    "asset_domains": ["file1.jobkorea.co.kr", "file2.jobkorea.co.kr", "jrsfile.jobkorea.co.kr"],
     "patterns": [
       {
         "page_type": "list",
@@ -47,8 +50,9 @@
           "title": "(//h1[normalize-space(.)!=''])[1]",
           "posted_at": "//*[@id='application-section']//span[normalize-space(.)='시작일']/parent::div/following-sibling::div[1]/span",
           "deadline": "//*[@id='application-section']//span[normalize-space(.)='마감일']/parent::div/following-sibling::div[1]/span",
-          "body": "//*[@id='details-section']//iframe",
-          "body_images": "//*[@id='details-section']//img/@src"
+          "body_frame": "//*[@id='details-section']//iframe[contains(@src, '/Recruit/GI_Read_Comt_Ifrm')]",
+          "body": "//*[@id='detail-content']",
+          "body_images": "//*[@id='detail-content']//img/@src"
         }
       }
     ]

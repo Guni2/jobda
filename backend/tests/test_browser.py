@@ -39,6 +39,19 @@ def test_navigation_block_status_stops(status):
         browser.open("https://example.com")
 
 
+def test_navigation_network_error_is_not_cached(tmp_path):
+    from jobda.crawl.cache import PageCache
+    from jobda.crawl.documents import DocumentFetcher
+    from jobda.crawl.rules import CrawlPolicy, SiteConfig
+    driver = FakeDriver({"https://example.com":
+                         '<html><body id="main-frame-error">ERR_EMPTY_RESPONSE</body></html>'})
+    policy = CrawlPolicy(SiteConfig(1, "s", "example.com", "https://example.com", 0, 100, 24), None)
+    cache = PageCache(tmp_path, 24)
+    with pytest.raises(RuntimeError, match="browser network error"):
+        DocumentFetcher(driver, policy, cache).html("https://example.com")
+    assert cache.get("https://example.com") is None
+
+
 @pytest.mark.live
 def test_selenium_about_blank():
     driver = SeleniumDriver()
