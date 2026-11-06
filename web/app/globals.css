@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+:root {
+  --bg: #1a1a19; --side: #201f1e; --surface: #262523; --line: #33322f;
+  --ink: #ecebe6; --muted: #a3a29c; --accent: #7b9bd1; --accent-ink: #0f1a2b;
+  --admin: #141414;
+  color-scheme: dark;
+}
+@theme inline { --font-sans: var(--font-noto); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-noto), sans-serif; }
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .4; }
+button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 4px;
+}
+a { color: inherit; text-decoration: none; }
+button { color: inherit; }
+::selection { background: #7b9bd144; }
