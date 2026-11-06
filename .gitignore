@@ -1,0 +1,17 @@
+data/*
+!data/faq/
+!data/ref/
+!data/eval/
+data/eval/*
+!data/eval/*.labels.jsonl
+.env
+.superpowers/
+node_modules/
+.venv/
+web/out/
+web/.next/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
