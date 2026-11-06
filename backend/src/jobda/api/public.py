@@ -1,0 +1,85 @@
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from jobda.api.deps import get_chat_service, get_db
+from jobda.api.schemas import ChatRequest, ChatResponse, EventIn, JobCard, PopularJob, SlotsView, card_view
+from jobda.chat.service import ChatService, JobCardData
+from jobda.db.models import ChatLog, Event, Job
+from jobda.llm.base import LLMError, LLMRefusal
+
+router = APIRouter(prefix="/api")
+DB = Annotated[Session, Depends(get_db)]
+
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)]) -> ChatResponse:
+    try:
+        result = service.handle(
+            req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots
+        )
+    except (LLMError, LLMRefusal, ValueError):
+        raise HTTPException(
+            status_code=503, detail="답변을 준비하지 못했어요. 잠시 후 다시 시도해 주세요."
+        ) from None
+    return ChatResponse(
+        answer=result.answer,
+        route=result.route,
+        slots=SlotsView(**result.slots.model_dump()),
+        jobs=[card_view(c) for c in result.cards],
+        chat_log_id=result.chat_log_id,
+    )
+
+
+@router.get("/jobs/popular", response_model=list[PopularJob])
+def popular(
+    db: DB, days: Annotated[int, Query(ge=1, le=30)] = 7, limit: Annotated[int, Query(ge=1, le=20)] = 3
+) -> list[PopularJob]:
+    count = func.count(Event.id)
+    rows = db.execute(
+        select(Job, count)
+        .join(Event, Event.job_id == Job.id)
+        .where(Event.type == "impression", Event.created_at >= datetime.now(UTC) - timedelta(days=days))
+        .group_by(Job.id)
+        .order_by(count.desc(), Job.id)
+        .limit(limit)
+    )
+    return [
+        PopularJob(
+            id=j.id,
+            company=j.company,
+            title=j.title,
+            location=" ".join(filter(None, (j.location_sido, j.location_sigungu))),
+            deadline=j.deadline,
+            count=n,
+        )
+        for j, n in rows
+    ]
+
+
+@router.get("/jobs/{job_id}", response_model=JobCard)
+def get_job(job_id: int, db: DB) -> JobCard:
+    j = db.get(Job, job_id)
+    if j is None:
+        raise HTTPException(status_code=404, detail="공고를 찾지 못했어요.")
+    return card_view(JobCardData(j, "", []))
+
+
+@router.post("/events", status_code=204)
+def event(req: EventIn, db: DB) -> Response:
+    if db.get(Job, req.job_id) is None:
+        raise HTTPException(status_code=404, detail="공고를 찾지 못했어요.")
+    if req.chat_log_id is not None and db.get(ChatLog, req.chat_log_id) is None:
+        raise HTTPException(status_code=404, detail="대화를 찾지 못했어요.")
+    db.add(Event(**req.model_dump()))
+    db.flush()
+    return Response(status_code=204)
+
+
+@router.get("/health")
+def health(db: DB) -> dict[str, bool]:
+    db.execute(text("SELECT 1"))
+    return {"ok": True, "db": True}

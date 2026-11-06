@@ -1,0 +1,77 @@
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from jobda.api.deps import get_db
+from jobda.api.main import create_app
+from jobda.db.models import Event
+
+
+@pytest.fixture
+def client(db):
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app) as client:
+        yield client
+
+
+def request(**changes):
+    return dict(session_id=str(uuid4()), message="백엔드 신입 추천", history=[], slots=None) | changes
+
+
+def test_chat(client, add_job, db):
+    from jobda.db.models import JobChunk
+    from jobda.index.embedder import FakeEmbedder
+
+    j = add_job()
+    db.add(
+        JobChunk(
+            job_id=j.id,
+            content="백엔드",
+            chunk_type="summary",
+            embedding=FakeEmbedder().embed(["백엔드"])[0],
+            embed_model="fake",
+        )
+    )
+    db.flush()
+    response = client.post("/api/chat", json=request())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["jobs"][0]["id"] == j.id
+    assert body["slots"]["job_category"] == "백엔드"
+    assert body["jobs"][0]["d_day"] is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"session_id": "bad"},
+        {"message": "x" * 1001},
+        {"message": ""},
+        {"history": [{"role": "user", "content": "a"}] * 21},
+    ],
+)
+def test_validation(client, changes):
+    assert client.post("/api/chat", json=request(**changes)).status_code == 422
+
+
+def test_events_popular(client, add_job, db):
+    a, b = add_job(), add_job()
+    for job in (a, a, b):
+        response = client.post(
+            "/api/events",
+            json={"session_id": str(uuid4()), "type": "impression", "job_id": job.id, "chat_log_id": None},
+        )
+        assert response.status_code == 204
+    assert len(db.scalars(select(Event)).all()) == 3
+    result = client.get("/api/jobs/popular").json()
+    assert [r["id"] for r in result] == [a.id, b.id]
+    assert result[0]["count"] == 2
+    assert client.get(f"/api/jobs/{a.id}").status_code == 200
+    assert client.get("/api/jobs/9999999").status_code == 404
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"ok": True, "db": True}

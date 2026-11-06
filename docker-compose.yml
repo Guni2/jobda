@@ -29,5 +29,21 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    ports:
+      - "8000:8000"
+    shm_size: 1gb
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://jobda:jobda@db:5432/jobda
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   jobda_db:
