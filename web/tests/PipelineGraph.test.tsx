@@ -30,3 +30,15 @@ test("reduced motion stops flow animation", () => {
   const {container} = render(<PipelineGraph overview={overview} selected="crawl" onSelect={() => {}}/>);
   expect(container.querySelector(".flow")).toHaveStyle({animation: "none"});
 });
+
+test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("unchanged is separate from skipped and pass-rate denominator", (input, output, unchanged, rate) => {
+  media(false);
+  const data = {...overview, steps: overview.steps.map(s => s.step === "crawl" ? {
+    ...s, in_count:input, out_count:output, skipped_count:1, meta:{unchanged},
+  } : s)};
+  render(<PipelineGraph overview={data} selected="crawl" onSelect={() => {}}/>);
+  const node = screen.getByRole("button", {name:/상세 수집/});
+  expect(node).toHaveTextContent(`변경 없음 ${unchanged}`);
+  expect(node).toHaveTextContent("건너뜀 1");
+  expect(node).toHaveTextContent(rate);
+});

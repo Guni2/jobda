@@ -5,7 +5,12 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = "ApiError"; }
 }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(API_BASE + path, { ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, { ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+  } catch {
+    throw new ApiError(0, "서버에 연결할 수 없어요. 백엔드가 실행 중인지 확인해 주세요.");
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : "요청을 처리하지 못했어요.");

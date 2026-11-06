@@ -19,7 +19,6 @@ docker compose up -d api
 
 cd web
 npm ci
-$env:NEXT_PUBLIC_ADMIN_TOKEN = 'dev-admin'
 npm run dev
 ```
 
@@ -29,11 +28,22 @@ npm run dev
 - 사이트: http://localhost:3000/admin/sites — 설정 편집, 활성 XPath 읽기 전용.
 - 상태: http://localhost:8000/api/health
 
-관리자 토큰은 로컬 검수용 기본값입니다. `NEXT_PUBLIC_ADMIN_TOKEN`은 브라우저에 노출되므로 공개 배포에 사용하지 않습니다. 배포는 이번 범위에 포함하지 않습니다.
+`web/.env.development`가 로컬 API 주소 `http://localhost:8000`과 관리자 토큰 `dev-admin`을 제공합니다. 별도 환경변수 설정 없이 `npm run dev`로 시작합니다. 관리자 토큰은 로컬 검수용 기본값입니다. `NEXT_PUBLIC_ADMIN_TOKEN`은 브라우저에 노출되므로 공개 배포에 사용하지 않습니다. production 빌드에는 개발 환경 파일이 적용되지 않으므로 빌드할 때 로컬 검수용 환경변수를 별도로 지정하세요. 배포는 이번 범위에 포함하지 않습니다.
 
 `seed --fixtures`는 별도 합성 시드와 저장된 HTML을 선택하고 `data/.fixture-mode`로 후속 CLI·관리자 실행에서도 Fake 브라우저를 유지합니다. 이 모드의 실행은 실사이트를 요청하지 않습니다. 캐시도 실제 수집용 `data/raw/`와 분리됩니다.
 
-`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **현재 실제 두 사이트는 `enabled=false`입니다.** 아래 제약을 검토하기 전에는 활성화하지 마세요.
+`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **실제 두 사이트는 `enabled=true`입니다.** 기본 3초 간격·사이트별 실행당 100요청 한도를 유지합니다.
+
+```powershell
+cd backend
+uv run jobda seed
+uv run jobda pattern-test --site saramin --save
+uv run jobda pattern-test --site jobkorea --save
+uv run jobda crawl --site all
+uv run jobda run --steps parse,dedup
+```
+
+`pattern-test`는 첫 페이지 전체의 공고별·필드별 표와 요약을 출력합니다. 원본·파싱·실행 테이블에는 쓰지 않고 캐시만 사용합니다. `--save`를 붙이면 활성 상세 패턴의 `last_test`에 요약만 저장합니다. 수집과 테스트는 브라우저 하나로 순서대로 실행하세요. 실제 이미지 OCR에는 `OCR_ENGINE=easyocr`와 `ml` extra가 필요합니다. `parse,dedup`은 OpenAI 정제를 호출하지 않습니다.
 
 ## 검증
 
@@ -66,8 +76,9 @@ docker compose run --rm -e OCR_ENGINE=easyocr worker uv run --extra ml pytest te
 
 2026-11-06에 두 robots.txt의 `User-agent: *` 기준으로 공개 검색 목록·상세 경로가 허용됨을 확인했습니다. 로그인·계정 경로 및 별도 AI 봇 차단 규칙도 있으므로 허용을 사이트 전체 또는 다른 UA에 일반화하지 않습니다. 403/429·캡차·차단 우회는 구현하지 않았습니다.
 
-- 사람인: 실제 검색 목록과 공개 canonical 상세 HTML에서 회사·제목·접수기간·본문 XPath를 확인했습니다. 브라우저의 relay 페이지 렌더링은 타임아웃으로 미검증입니다. 본문 이미지의 `www.saraminimage.co.kr`는 등록 도메인 밖이므로 요청하지 않았습니다.
-- 잡코리아: 실제 목록·상세 DOM에서 회사·제목·접수기간을 확인했습니다. `#details-section`의 IframeViewer 내부 본문·이미지는 후속 패턴 스튜디오에서 확인해야 합니다.
+- 사람인: 본문 `.user_content` 렌더링 대기와 `www.saraminimage.co.kr` 이미지 허용 목록을 설정했습니다. 이번 실제 브라우저는 `ERR_ABORTED`/`ERR_EMPTY_RESPONSE`로 정상 DOM을 받지 못해 전체 성공률을 측정하지 못했습니다. 우회하지 않았습니다.
+- 잡코리아: 실제 첫 페이지 23건의 회사·제목·접수기간 100%, 본문 텍스트 73.91%, 이미지 XPath 91.30%. iframe 문서에 본문 XPath를 적용합니다. 이미지형 본문 6건 때문에 텍스트 90% 기준은 미달입니다. `file1`·`file2.jobkorea.co.kr`의 robots `Disallow: /`를 지켜 이미지를 건너뜁니다.
+- 실제 수집 raw 23건·parsed 23건·duplicate 0건. 기존 합성 데이터와 별도 집계했습니다. EasyOCR 실행도 확인했으며 OpenAI 정제는 실행하지 않았습니다.
 - 두 사이트의 `posted_at` XPath는 현재 화면의 **접수 시작일**입니다. 게시 등록일과 같은 의미인지 검토가 필요합니다.
 - 실제 OpenAI 키·bge-m3를 사용한 실사이트 `run-all`은 실행하지 않았습니다.
 - 지역 별칭 50개는 검토용 초안이며, FAQ 예시 5개 검토와 나머지 15~25개 작성이 필요합니다.

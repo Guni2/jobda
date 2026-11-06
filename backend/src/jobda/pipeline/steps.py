@@ -19,7 +19,7 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
     stmt = select(Site).where(Site.enabled.is_(True)).order_by(Site.id)
     if site_name:
         stmt = stmt.where(Site.name == site_name)
-    result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}})
+    result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}, "unchanged": 0})
     for site in db.scalars(stmt).all():
         fixture_mode = (deps.settings.data_dir / ".fixture-mode").exists()
         cache_root = "fixtures" if fixture_mode else "raw"
@@ -31,7 +31,8 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
             result.in_count += crawled.listed
             result.out_count += crawled.fetched
             result.failed_count += crawled.errors + int(crawled.blocked is not None)
-            result.skipped_count += crawled.unchanged + crawled.skipped_robots
+            result.skipped_count += crawled.skipped_robots
+            result.meta["unchanged"] += crawled.unchanged
             result.meta["by_site"][site.name] = crawled.fetched
             result.meta["listed"] += crawled.listed
             result.meta["skipped_images"] = result.meta.get("skipped_images", 0) + crawled.skipped_images

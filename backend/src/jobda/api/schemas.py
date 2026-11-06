@@ -4,7 +4,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from jobda.chat.service import JobCardData
 from jobda.chat.slots import Slots
@@ -119,6 +119,16 @@ class StepView(BaseModel):
     cost_usd: float | None = None
     status: Literal["done", "partial", "waiting"] = "waiting"
     meta: dict[str, Any] = Field(default_factory=dict)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def pass_rate(self) -> float:
+        denominator = (
+            self.in_count - int(self.meta.get("unchanged", 0)) if self.step == "crawl" else self.in_count
+        )
+        if denominator <= 0:
+            return 1.0 if self.step == "crawl" else 0.0
+        return self.out_count / denominator
 
 
 class DailyCount(BaseModel):

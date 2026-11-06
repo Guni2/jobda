@@ -10,10 +10,15 @@ const subscribe = (listener: () => void) => {
   return () => query.removeEventListener("change", listener);
 };
 function metaLine(s: StepView) {
+  if (s.step === "crawl" && s.status !== "waiting") return `변경 없음 ${s.meta.unchanged ?? 0} · 실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
   if (s.step === "dedup") return `중복 제외 ${s.skipped_count}건`;
   if (s.step === "index") return `청크 ${s.meta.chunks ?? 0}개`;
   if (s.step === "refine") return s.cost_usd === null ? "실행 대기" : `비용 $${s.cost_usd.toFixed(4)}`;
   return s.status === "waiting" ? "실행 대기" : `실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
+}
+function passRate(s: StepView) {
+  const denominator = s.in_count - (s.step === "crawl" ? Number(s.meta.unchanged ?? 0) : 0);
+  return denominator > 0 ? s.out_count/denominator*100 : s.step === "crawl" ? 100 : 0;
 }
 export function PipelineGraph({overview, selected, onSelect}: {overview: Overview; selected: Step; onSelect: (step: Step) => void}) {
   const reduced = useSyncExternalStore(subscribe, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
@@ -24,8 +29,8 @@ export function PipelineGraph({overview, selected, onSelect}: {overview: Overvie
       <button data-testid="pipeline-node" className={`pipeline-node ${selected === s.step ? "selected" : ""}`} onClick={() => onSelect(s.step)} aria-pressed={selected === s.step}>
         <div className="node-heading"><span className="node-number">0{i+1}</span><i className={`state-dot ${s.status}`}/></div>
         <h3>{STEP_LABELS[s.step]}</h3><div className="node-counts">{s.in_count}<span>→</span><strong>{s.out_count}</strong></div>
-        <div className="pass-track"><span style={{width: `${s.in_count ? Math.min(100, s.out_count/s.in_count*100) : 0}%`}}/></div>
-        <div className="node-rate">통과율 <span>{s.in_count ? (s.out_count/s.in_count*100).toFixed(0) : 0}%</span></div><p>{metaLine(s)}</p>
+        <div className="pass-track"><span style={{width: `${Math.min(100, passRate(s))}%`}}/></div>
+        <div className="node-rate">통과율 <span>{passRate(s).toFixed(0)}%</span></div><p>{metaLine(s)}</p>
       </button>
     </Fragment>)}
   </div></div>;

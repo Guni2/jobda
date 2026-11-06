@@ -21,6 +21,7 @@ export type Step = "crawl" | "parse" | "dedup" | "refine" | "index";
 export interface StepView {
   step: Step; in_count: number; out_count: number; failed_count: number; skipped_count: number;
   duration_ms: number; cost_usd: number | null; status: "done" | "partial" | "waiting"; meta: Record<string, unknown>;
+  pass_rate?: number;
 }
 export interface DailyCount { date: string; stored: number }
 export interface RunView { id: number; trigger: string; started_at: string; finished_at: string | null; status: string }

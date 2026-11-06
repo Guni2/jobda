@@ -126,3 +126,29 @@ def test_asset_domains_reject_urls(client):
         "asset_domains": ["https://evil.org/path"],
     })
     assert response.status_code == 422
+
+
+def test_crawl_unchanged_aggregation_and_pass_rate(client, db):
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    db.add_all([
+        PipelineStepRun(run_id=run.id, step="crawl", in_count=10, out_count=4, skipped_count=1,
+                        meta={"unchanged": 5}),
+        PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"unchanged": 3}),
+    ])
+    db.flush()
+    data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
+    assert data["meta"]["unchanged"] == 8
+    assert data["skipped_count"] == 1
+    assert data["pass_rate"] == .8
+
+
+def test_crawl_all_unchanged_pass_rate(client, db):
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    db.add(PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"unchanged": 3}))
+    db.flush()
+    data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
+    assert data["pass_rate"] == 1

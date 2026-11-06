@@ -184,3 +184,18 @@ def test_image_403_stops_site(db, setup_crawl, monkeypatch):
     result = execute(db, setup_crawl)
     assert result.blocked == "image HTTP 403"
     assert setup_crawl[5][2] not in setup_crawl[2].opened
+
+
+def test_crawl_step_unchanged_is_not_skipped(db, setup_crawl, monkeypatch, tmp_path):
+    from jobda.config import Settings
+    from jobda.pipeline import steps
+    from jobda.pipeline.runner import Deps
+    site, run, driver, _, _, _ = setup_crawl
+    site.request_delay_sec = 0
+    monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
+    deps = Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None)
+    assert steps.crawl_step(db, run, deps, site.name).out_count == 3
+    result = steps.crawl_step(db, run, deps, site.name)
+    assert result.meta["unchanged"] == 3
+    assert result.skipped_count == 0
+    assert result.out_count == 0
