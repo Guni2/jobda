@@ -11,6 +11,7 @@ from jobda.db.models import PipelineRun, Site
 from jobda.parse.step import parse_step
 from jobda.pipeline.runner import STEP_REGISTRY, Deps, StepResult
 from jobda.refine.dedup import dedup_step
+from jobda.refine.refiner import refine_step
 
 
 def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None = None) -> StepResult:
@@ -60,3 +61,5 @@ STEP_REGISTRY["parse"] = parse_step
 
 
 STEP_REGISTRY["dedup"] = dedup_step
+
+STEP_REGISTRY["refine"] = refine_step

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from jobda.config import Settings
 from jobda.llm.base import LLMClient, LLMError, LLMRefusal, LLMResult, T
+from jobda.llm.demo import demo_handler
 from jobda.llm.fake import FakeLLM
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,6 @@ class OpenAIClient:
 
 def make_llm(settings: Settings) -> LLMClient:
     if settings.llm_provider == "fake":
-        return FakeLLM(lambda system, user, schema: schema.model_validate_json(user))
+        return FakeLLM(demo_handler)
     return OpenAIClient(settings.openai_api_key or "", settings.openai_model,
                         settings.openai_price_in_per_mtok, settings.openai_price_out_per_mtok)

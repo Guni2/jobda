@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from jobda.config import Settings
 from jobda.crawl.browser import BrowserDriver, SeleniumDriver
 from jobda.db.models import PipelineRun, PipelineStepRun
+from jobda.llm.openai_client import make_llm
 from jobda.parse.ocr.base import OCREngine
 from jobda.parse.ocr.easyocr import EasyOCREngine
 from jobda.parse.ocr.fake import FakeOCR
@@ -40,7 +41,7 @@ def build_deps(settings: Settings) -> Deps:
         SeleniumDriver,
         (FakeOCR() if settings.ocr_engine == "fake" else
          EasyOCREngine() if settings.ocr_engine == "easyocr" else PaddleOCREngine()),
-        None,
+        make_llm(settings),
         None,
     )
 
