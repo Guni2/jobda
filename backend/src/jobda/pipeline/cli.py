@@ -2,12 +2,20 @@ from functools import partial
 from pathlib import Path
 
 import typer
+from sqlalchemy import select
 
 from jobda.chat.faq import load_faq
 from jobda.config import get_settings
+from jobda.crawl.browser import SeleniumDriver
+from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import load_seed_sites
+from jobda.crawl.documents import make_policy
+from jobda.crawl.pattern_test import active_patterns, format_result, test_site_patterns
+from jobda.crawl.rules import SiteConfig
+from jobda.db.models import Site
 from jobda.db.session import SessionLocal
 from jobda.index.embedder import make_embedder
+from jobda.pipeline.fixtures import fixture_driver
 from jobda.pipeline.runner import STEP_REGISTRY, build_deps, run_pipeline
 from jobda.pipeline.steps import crawl_step
 
@@ -48,6 +56,32 @@ def execute(steps: list[str], site: str) -> None:
 @app.command()
 def crawl(site: str = "all") -> None:
     execute(["crawl"], site)
+
+
+@app.command("pattern-test")
+def pattern_test(site: str = typer.Option(..., "--site"), save: bool = False) -> None:
+    if site not in ("saramin", "jobkorea"):
+        raise typer.BadParameter("site must be saramin or jobkorea")
+    settings = get_settings()
+    with SessionLocal() as db:
+        model = db.scalar(select(Site).where(Site.name == SITE_NAMES[site], Site.enabled.is_(True)))
+        if model is None:
+            raise typer.BadParameter("활성 사이트가 없습니다. seed와 사이트 설정을 확인하세요.")
+        fixtures = (settings.data_dir / ".fixture-mode").exists()
+        cache = PageCache(settings.data_dir / ("fixtures" if fixtures else "raw") / str(model.id),
+                          model.cache_ttl_hours)
+        policy = make_policy(SiteConfig.from_model(model), cache, fixtures=fixtures)
+        driver = fixture_driver() if fixtures else SeleniumDriver()
+        try:
+            result = test_site_patterns(db, model, driver, policy, cache)
+            typer.echo(format_result(result))
+            if save:
+                active_patterns(db, model)["detail"].last_test = result.summary()
+                db.commit()
+            if result.error or result.blocked or result.budget_exhausted:
+                raise typer.Exit(1)
+        finally:
+            driver.close()
 
 
 @app.command("run-all")
