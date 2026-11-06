@@ -1,0 +1,4 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE DATABASE jobda_test;
+\connect jobda_test
+CREATE EXTENSION IF NOT EXISTS vector;

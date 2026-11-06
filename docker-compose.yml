@@ -1,0 +1,19 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: jobda
+      POSTGRES_PASSWORD: jobda
+      POSTGRES_DB: jobda
+    ports:
+      - "5432:5432"
+    volumes:
+      - jobda_db:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobda -d jobda"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  jobda_db:
