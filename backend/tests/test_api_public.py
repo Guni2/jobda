@@ -64,3 +64,18 @@ def test_events_popular(client, add_job, db):
 
 def test_health(client):
     assert client.get("/api/health").json() == {"ok": True, "db": True}
+
+
+@pytest.mark.parametrize(
+    ("message", "route"),
+    [
+        ("추천 기준이 궁금해요", "faq"),
+        ("신입 지원 서류는 무엇인가요?", "faq"),
+        ("안녕하세요", "smalltalk"),
+        ("로또 번호 알려줘", "out_of_scope"),
+    ],
+)
+def test_fake_api_routes(client, message, route):
+    response = client.post("/api/chat", json=request(message=message))
+    assert response.status_code == 200
+    assert response.json()["route"] == route

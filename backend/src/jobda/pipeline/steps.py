@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import crawl_site
+from jobda.crawl.robots import normalize_robots
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, SiteConfig
 from jobda.db.models import PipelineRun, Site
 from jobda.index.indexer import index_step
@@ -36,7 +37,7 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
             response.raise_for_status()
             robots = response.text
             cache.put(robots_url, robots)
-        policy = CrawlPolicy(SiteConfig.from_model(site), robots)
+        policy = CrawlPolicy(SiteConfig.from_model(site), normalize_robots(robots))
         site.robots_checked_at = datetime.now(UTC)
         site.robots_allowed = policy._robots.can_fetch("*", site.list_url) if policy._robots else False
         driver = deps.driver_factory()

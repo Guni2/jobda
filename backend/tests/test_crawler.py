@@ -12,7 +12,7 @@ from jobda.db.models import PipelineRun, RawPosting
 
 @pytest.fixture
 def setup_crawl(db, tmp_path):
-    site = load_seed_sites(db, Path("seeds/sites.json"))[0]
+    site = load_seed_sites(db, Path("seeds/fixtures.json"))[0]
     run = PipelineRun()
     db.add(run)
     db.flush()

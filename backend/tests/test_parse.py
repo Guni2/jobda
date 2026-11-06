@@ -26,7 +26,7 @@ def test_extract_fields():
 
 
 def setup_raw(db, tmp_path, html):
-    site = load_seed_sites(db, Path("seeds/sites.json"))[0]
+    site = load_seed_sites(db, Path("seeds/fixtures.json"))[0]
     run = PipelineRun()
     db.add(run)
     db.flush()

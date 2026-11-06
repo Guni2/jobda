@@ -32,10 +32,10 @@ def demo_handler(system: str, user: str, schema: type[BaseModel]) -> BaseModel:
     if schema.__name__ == "RouteOut":
         message = json.loads(user)["message"]
         route = (
-            "recommend"
-            if any(w in message for w in ("추천", "개발", "신입", "강남", "Python", "파이썬"))
-            else "faq"
+            "faq"
             if any(w in message for w in ("서류", "출처", "저장", "마감", "기준"))
+            else "recommend"
+            if any(w in message for w in ("추천", "개발", "신입", "강남", "Python", "파이썬"))
             else "smalltalk"
             if any(w in message for w in ("안녕", "고마워"))
             else "out_of_scope"

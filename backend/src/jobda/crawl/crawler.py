@@ -122,25 +122,35 @@ def load_seed_sites(db: Session, path: Path) -> list[Site]:
             site = Site(name=item["name"], base_domain=item["base_domain"], list_url=item["list_url"])
             db.add(site)
             db.flush()
+        site.name = item["name"]
+        site.list_url = item["list_url"]
+        site.enabled = item.get("enabled", True)
         for pattern in item["patterns"]:
-            existing = db.scalar(
-                select(CrawlPattern).where(
-                    CrawlPattern.site_id == site.id,
-                    CrawlPattern.page_type == pattern["page_type"],
-                    CrawlPattern.is_active.is_(True),
-                )
-            )
-            if existing is None:
-                db.add(
-                    CrawlPattern(
-                        site_id=site.id,
-                        page_type=pattern["page_type"],
-                        version=1,
-                        fields=pattern["fields"],
-                        sample_url=site.list_url,
-                        is_active=True,
+            versions = list(
+                db.scalars(
+                    select(CrawlPattern).where(
+                        CrawlPattern.site_id == site.id,
+                        CrawlPattern.page_type == pattern["page_type"],
                     )
                 )
+            )
+            active = next((p for p in versions if p.is_active), None)
+            sample_url = pattern.get("sample_url", site.list_url)
+            if active is not None and active.fields == pattern["fields"] and active.sample_url == sample_url:
+                continue
+            for old in versions:
+                old.is_active = False
+            db.flush()
+            db.add(
+                CrawlPattern(
+                    site_id=site.id,
+                    page_type=pattern["page_type"],
+                    version=max((p.version for p in versions), default=0) + 1,
+                    fields=pattern["fields"],
+                    sample_url=sample_url,
+                    is_active=True,
+                )
+            )
         sites.append(site)
     db.flush()
     return sites
