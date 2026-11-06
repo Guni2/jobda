@@ -1,20 +1,9 @@
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from jobda.api.deps import get_db
-from jobda.api.main import create_app
 from jobda.db.models import Event
-
-
-@pytest.fixture
-def client(db):
-    app = create_app()
-    app.dependency_overrides[get_db] = lambda: db
-    with TestClient(app) as client:
-        yield client
 
 
 def request(**changes):

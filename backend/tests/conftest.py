@@ -2,9 +2,12 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from jobda.api.deps import get_db
+from jobda.api.main import create_app
 from jobda.db import models  # noqa: F401
 from jobda.db.base import Base
 from jobda.db.models import Job, RawPosting, Site
@@ -61,4 +64,13 @@ def add_job(db):
         return job
 
     return add
+
+
+
+@pytest.fixture
+def client(db):
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app) as client:
+        yield client
 

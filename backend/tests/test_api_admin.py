@@ -1,0 +1,109 @@
+
+from sqlalchemy import select
+
+from jobda.api import admin
+from jobda.db.models import CrawlPattern, PipelineRun, PipelineStepRun, RawPosting, Site
+
+HEADERS = {"X-Admin-Token": "dev-admin"}
+
+
+def test_auth(client):
+    assert client.get("/api/admin/overview").status_code == 401
+
+
+def test_empty_overview(client):
+    response = client.get("/api/admin/overview?date=2000-01-01", headers=HEADERS)
+    assert response.status_code == 200
+    body = response.json()
+    assert set(s["step"] for s in body["steps"]) == {"crawl", "parse", "dedup", "refine", "index"}
+    assert all(s["status"] == "waiting" for s in body["steps"])
+    assert all(v == 0 for v in body["kpis"].values())
+    assert len(body["daily"]) == 7
+
+
+def test_overview_counts(client, db):
+    run = PipelineRun(status="partial")
+    db.add(run)
+    db.flush()
+    db.add_all(
+        [
+            PipelineStepRun(
+                run_id=run.id,
+                step="crawl",
+                in_count=5,
+                out_count=4,
+                failed_count=1,
+                meta={"by_site": {"사람인": 4}},
+            ),
+            PipelineStepRun(run_id=run.id, step="refine", in_count=4, out_count=3, failed_count=1),
+            PipelineStepRun(run_id=run.id, step="index", in_count=3, out_count=3),
+        ]
+    )
+    db.flush()
+    body = client.get("/api/admin/overview", headers=HEADERS).json()
+    assert body["kpis"]["collected"] == 4
+    assert body["kpis"]["refined"] == 3
+    assert body["kpis"]["stored"] == 3
+    assert body["kpis"]["failed"] == 2
+    assert body["by_site"] == {"사람인": 4}
+    assert client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).status_code == 200
+
+
+def test_retry(client, db):
+    site = Site(name="s", base_domain="site", list_url="https://site/list")
+    db.add(site)
+    db.flush()
+    raw = RawPosting(
+        site_id=site.id, source_id="1", url="u", raw_hash="h", status="failed", error="refine: LLMError"
+    )
+    db.add(raw)
+    db.flush()
+    response = client.post(f"/api/admin/failures/{raw.id}/retry", headers=HEADERS)
+    assert response.status_code == 200
+    assert raw.status == "parsed"
+    raw.status, raw.error = "failed", "missing: company"
+    db.flush()
+    client.post(f"/api/admin/failures/{raw.id}/retry", headers=HEADERS)
+    assert raw.status == "fetched"
+
+
+def test_run_conflict(client):
+    assert admin.pipeline_lock.acquire(blocking=False)
+    try:
+        assert client.post("/api/admin/pipeline/run", headers=HEADERS).status_code == 409
+    finally:
+        admin.pipeline_lock.release()
+
+
+def test_pattern_versions_and_sites(client, db):
+    site_data = dict(
+        name="s",
+        base_domain="example.org",
+        list_url="https://example.org/jobs",
+        enabled=False,
+        request_delay_sec=3,
+        max_requests_per_run=100,
+        cache_ttl_hours=24,
+    )
+    r = client.post("/api/admin/sites", headers=HEADERS, json=site_data)
+    assert r.status_code == 200
+    site_id = r.json()["id"]
+    for version in (1, 2):
+        r = client.put(
+            f"/api/admin/sites/{site_id}/patterns/list",
+            headers=HEADERS,
+            json={"fields": {"job_link": "//a"}, "sample_url": "https://example.org/jobs"},
+        )
+        assert r.status_code == 200
+        assert r.json()["version"] == version
+    patterns = db.scalars(select(CrawlPattern).where(CrawlPattern.site_id == site_id)).all()
+    assert sum(p.is_active for p in patterns) == 1
+    assert not db.get(Site, site_id).enabled
+    assert len(client.get("/api/admin/sites", headers=HEADERS).json()) == 1
+
+
+def test_reactions_empty(client):
+    body = client.get("/api/admin/reactions?days=7", headers=HEADERS).json()
+    assert body["top_recommended"] == []
+    assert body["feedback"]["up"] == 0
+    assert body["routes"] == {}

@@ -1,8 +1,10 @@
-from datetime import date
-from typing import Literal
+from datetime import date, datetime
+from datetime import date as Date
+from typing import Any, Literal
+from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from jobda.chat.service import JobCardData
 from jobda.chat.slots import Slots
@@ -96,3 +98,116 @@ def card_view(card: JobCardData) -> JobCard:
         reason=card.reason,
         source_url=j.source_url,
     )
+
+
+class Kpis(BaseModel):
+    collected: int = 0
+    refined: int = 0
+    stored: int = 0
+    failed: int = 0
+    searchable: int = 0
+    total_jobs: int = 0
+
+
+class StepView(BaseModel):
+    step: str
+    in_count: int = 0
+    out_count: int = 0
+    failed_count: int = 0
+    skipped_count: int = 0
+    duration_ms: int = 0
+    cost_usd: float | None = None
+    status: Literal["done", "partial", "waiting"] = "waiting"
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class DailyCount(BaseModel):
+    date: Date
+    stored: int
+
+
+class RunView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    trigger: str
+    started_at: datetime
+    finished_at: datetime | None
+    status: str
+
+
+class Overview(BaseModel):
+    date: Date
+    kpis: Kpis
+    by_site: dict[str, int]
+    steps: list[StepView]
+    daily: list[DailyCount]
+    last_run: RunView | None
+
+
+class Failure(BaseModel):
+    raw_id: int
+    site: str
+    source_id: str
+    step: str
+    error: str
+
+
+class JobCount(BaseModel):
+    id: int
+    company: str
+    title: str
+    count: int
+
+
+class JobClick(JobCount):
+    ctr: float
+
+
+class Feedback(BaseModel):
+    up: int
+    down: int
+
+
+class Reactions(BaseModel):
+    top_recommended: list[JobCount]
+    top_clicked: list[JobClick]
+    feedback: Feedback
+    routes: dict[str, int]
+
+
+class SiteIn(BaseModel):
+    name: str = Field(min_length=1)
+    base_domain: str = Field(min_length=1)
+    list_url: str
+    enabled: bool = True
+    request_delay_sec: float = Field(default=3.0, ge=3.0)
+    max_requests_per_run: int = Field(default=100, ge=1, le=100)
+    cache_ttl_hours: int = Field(default=24, ge=1)
+
+    @model_validator(mode="after")
+    def registered_domain(self) -> "SiteIn":
+        url = urlparse(self.list_url)
+        if url.scheme not in ("http", "https") or url.hostname != self.base_domain or url.username:
+            raise ValueError("목록 URL은 등록된 도메인의 http(s) URL이어야 합니다.")
+        return self
+
+
+class SiteView(SiteIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    robots_checked_at: datetime | None
+    robots_allowed: bool | None
+
+
+class PatternIn(BaseModel):
+    fields: dict[str, str]
+    sample_url: str = ""
+
+
+class PatternView(PatternIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    site_id: int
+    page_type: str
+    version: int
+    is_active: bool

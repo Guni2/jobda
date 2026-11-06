@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from jobda.api.admin import router as admin
 from jobda.api.public import router as public
 from jobda.config import get_settings
 
@@ -15,4 +16,5 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type", "X-Admin-Token"],
     )
     app.include_router(public)
+    app.include_router(admin)
     return app
