@@ -11,8 +11,9 @@ from jobda.config import Settings
 # Verified 2026-11-07: https://docs.typesafe.ai/primitives/choice and /api/system-one
 CRITERIA = {
     "recommend": "채용공고 추천, 직무·기술·지역·경력 조건 검색 및 이전 추천 조건 변경",
-    "faq": "잡다 서비스 이용법, 추천 방식, 데이터 출처에 관한 안내 질문",
-    "smalltalk": "짧은 인사, 감사, 일상적인 대화",
+    "faq": ("잡다의 이용 방법, 추천 원리, 데이터 출처 등 구체적인 서비스 질문. "
+            "인사나 자기소개 요청은 smalltalk"),
+    "smalltalk": "인사, 감사, 자기소개 및 할 수 있는 일 소개 요청. 예: 안녕! 너는 뭘 할 수 있어?",
     "out_of_scope": "채용 추천 및 서비스 안내와 무관한 요청",
 }
 
@@ -43,6 +44,14 @@ class JevError(Exception):
         self.kind, self.status = kind, status
         self.latency_ms, self.cost_usd = latency_ms, cost_usd
         super().__init__(kind)
+
+    @property
+    def fallback_reason(self) -> str:
+        if self.kind in ("TimeoutException", "ReadTimeout", "ConnectTimeout", "WriteTimeout", "PoolTimeout"):
+            return "timeout"
+        if self.kind in ("ValueError", "ValidationError", "KeyError", "TypeError", "JSONDecodeError"):
+            return "invalid_response"
+        return "error"
 
 
 class JevRouter:
@@ -75,7 +84,9 @@ class JevRouter:
                 cost = usage.input_tokens * self.settings.jev_price_in_per_mtok / 1_000_000
                 answer = ChoiceAnswer.model_validate(body["answers"]["route"])
             return RouteDecision(answer.choice, answer.confidence, "jev",
-                                 int((time.monotonic() - started) * 1000), cost)
+                                 int((time.monotonic() - started) * 1000), cost,
+                                 {"jev_choice": answer.choice, "jev_confidence": answer.confidence,
+                                  "fallback_reason": None})
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             # Never retain response bodies, request headers, messages or exception strings in logs.
             raise JevError(type(exc).__name__, status,

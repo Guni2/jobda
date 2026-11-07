@@ -187,6 +187,7 @@ class ChatLog(Base):
     route: Mapped[str] = mapped_column(Text)
     route_confidence: Mapped[float] = mapped_column(Float)
     router_name: Mapped[str] = mapped_column(Text)
+    router_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     slots: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     retrieved_job_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), default=list)
     answer_job_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), default=list)

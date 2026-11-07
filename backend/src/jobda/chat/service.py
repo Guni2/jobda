@@ -172,10 +172,15 @@ class ChatService:
             answer = faq.answer if faq else "관련 안내를 찾지 못했어요."
         elif decision.route == "smalltalk":
             answer = self.llm.structured(
-                "채용 추천 도우미로서 한국어로 한 문장 인사하세요.", message, SmalltalkOut
+                "당신은 채용공고 추천 서비스 잡다입니다. 이 정체성을 밝히고, "
+                "지역·직무·경력·기술로 공고 추천과 서비스 안내를 할 수 있다고 "
+                "한국어로 짧게 안내하세요. 서비스 안내도 가능하다는 말을 포함하세요. "
+                "일반 비서처럼 '무엇이든 도와드려요'라고 하지 마세요.",
+                message, SmalltalkOut
             ).value.answer_text
         else:
-            answer = "잡다는 채용공고 추천만 도와드려요."
+            answer = ("저는 채용공고 추천 서비스 잡다예요. "
+                      "지역·직무·경력·기술로 공고 추천과 서비스 안내를 도와드려요.")
         times["total"] = int((time.monotonic() - started) * 1000)
         log = ChatLog(
             session_id=session_id,
@@ -183,6 +188,7 @@ class ChatService:
             route=decision.route,
             route_confidence=decision.confidence,
             router_name=decision.router_name,
+            router_meta=decision.router_meta,
             slots=slots.model_dump(),
             retrieved_job_ids=retrieved,
             answer_job_ids=[c.job.id for c in cards],

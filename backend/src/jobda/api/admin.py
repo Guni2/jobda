@@ -266,8 +266,14 @@ def reactions(db: DB, days: Annotated[int, Query(ge=1, le=30)] = 7) -> Reactions
         ).all()
     )
     router_times: dict[str, list[int]] = defaultdict(list)
+    fallback_reasons: Counter[str] = Counter()
     for log in db.scalars(select(ChatLog).where(ChatLog.created_at >= start)):
         router_times[log.router_name].append(log.latency_ms.get("route", 0))
+        if log.router_name == "jev→llm":
+            reason = (log.router_meta or {}).get("fallback_reason")
+            fallback_reasons[reason if reason in (
+                "low_confidence", "error", "timeout", "invalid_response"
+            ) else "unknown"] += 1
     attempted = len(router_times.get("jev", [])) + len(router_times.get("jev→llm", []))
     return Reactions(
         top_recommended=sorted(recommended, key=lambda j: (-j.count, j.id))[:10],
@@ -277,6 +283,7 @@ def reactions(db: DB, days: Annotated[int, Query(ge=1, le=30)] = 7) -> Reactions
         routers=[RouterStats(router_name=name, count=len(times), avg_latency_ms=sum(times)/len(times))
                  for name, times in sorted(router_times.items())],
         router_fallback_rate=len(router_times.get("jev→llm", []))/attempted if attempted else 0,
+        router_fallback_reasons=dict(fallback_reasons),
     )
 
 

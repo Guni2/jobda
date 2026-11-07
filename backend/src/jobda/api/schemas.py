@@ -194,6 +194,7 @@ class Reactions(BaseModel):
     routes: dict[str, int]
     routers: list[RouterStats] = Field(default_factory=list)
     router_fallback_rate: float = 0
+    router_fallback_reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class SiteIn(BaseModel):

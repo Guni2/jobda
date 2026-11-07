@@ -19,18 +19,22 @@ class FallbackRouter:
             return self.primary.route(message, history)
         started = time.monotonic()
         cost, latency = 0.0, 0
+        meta: dict[str, Any] = {"jev_choice": None, "jev_confidence": None, "fallback_reason": "error"}
         try:
             decision = self.primary.route(message, history)
             cost, latency = decision.cost_usd, decision.latency_ms
             if decision.confidence >= self.threshold:
                 return decision
+            meta = {"jev_choice": decision.route, "jev_confidence": decision.confidence,
+                    "fallback_reason": "low_confidence"}
         except Exception as exc:
             if isinstance(exc, JevError):
                 cost, latency = exc.cost_usd, exc.latency_ms
+                meta["fallback_reason"] = exc.fallback_reason
             else:
                 latency = int((time.monotonic() - started) * 1000)
             logger.warning("Router fallback kind=%s status=%s", type(exc).__name__,
                            exc.status if isinstance(exc, JevError) else None)
         result = self.llm.route(message, history)
         return replace(result, router_name="jev→llm", cost_usd=cost + result.cost_usd,
-                       latency_ms=latency + result.latency_ms)
+                       latency_ms=latency + result.latency_ms, router_meta=meta)
