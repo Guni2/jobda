@@ -19,7 +19,7 @@ class Slots(BaseModel):
 class SlotsLLM(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_category: str | None
-    location: str | None
+    location: str | None = Field(description="사용자가 쓴 한국어 지명 그대로 반환. 예: 강남. 영문 번역 금지.")
     career_years: int | None = Field(ge=0)
     skills: list[str]
     employment_type: str | None
@@ -28,6 +28,7 @@ class SlotsLLM(BaseModel):
 def extract_slots(llm: LLMClient, message: str, prev: Slots) -> Slots:
     result = llm.structured(
         "질문에서 새로 명시한 직무·지역·경력 연수·기술·고용형태만 추출하세요. "
+        "location은 사용자가 쓴 한국어 지명 그대로 반환하세요(예: 강남). 영문으로 번역하지 마세요. "
         "미지정 값은 null, 기술은 []. 신입=0년. 스킬 표기 파이썬=Python, 자바=Java, 스프링=Spring.",
         json.dumps({"message": message, "prev": prev.model_dump()}, ensure_ascii=False),
         SlotsLLM,

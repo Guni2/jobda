@@ -1,3 +1,49 @@
+# 2026-11-07 검수 수정
+
+브랜치 `feat/jobda-slice1`에서 J·K 검수 두 건을 각각 실패 테스트 → 수정 → 전체 통과 순서로 처리했다. 기존 `.env`를 변경하거나 내용을 출력하지 않았고, 비밀값을 파일·로그·보고서에 기록하지 않았다. 이 작업에서는 크롤링을 실행하지 않았다.
+
+## 1. 테스트 설정·네트워크 격리
+
+- 커밋: `ef981b8` — `fix(test): isolate tests from local env`.
+- `tests/conftest.py`의 `pytest_configure`가 테스트 수집 전에 `.env` 로딩을 끄고, autouse 세션/테스트 fixture가 격리 수명과 캐시 초기화를 관리한다. `LLM_PROVIDER=fake`, `EMBEDDER=fake`, `ROUTER=llm`, `OCR_ENGINE=fake`, OpenAI/Jev 키 빈 값을 강제한다. DB 기본 설정도 전용 `TEST_DATABASE_URL`로 연결해 개발 DB 사용을 막는다.
+- 일반 테스트는 실제 HTTP transport와 OpenAI 동기/비동기 클라이언트 생성을 즉시 실패시킨다. TestClient의 ASGI 및 Jev MockTransport 검증은 유지된다. `live` 마커 테스트만 원래 환경·dotenv 설정을 복원하며 전후 캐시를 비운다.
+- 새 회귀 테스트 **3 failed → passed**: 기본 설정 격리, 합성 dotenv/오염된 캐시를 가진 별도 pytest 프로세스의 offline → live → offline 복원, 유료 클라이언트·네트워크 가드를 둔 기본 ChatService 구성/호출. 실제 키는 회귀 테스트에 사용하지 않는다.
+- 이 수정 커밋 전 전체 검증: **pytest 179 passed / 4 live deselected**, ruff 통과, mypy **55 source files** 통과. 추가 4건은 작업 중 다른 세션에서 생긴 상세 추출·캐시 테스트이며 이 커밋에는 포함하지 않았다.
+
+## 2. 공고 필드에 근거한 추천 답변
+
+- 커밋 메시지: `fix(chat): ground answers in posting fields`.
+- 슬롯 프롬프트와 `SlotsLLM.location` 스키마 설명에 **사용자가 쓴 한국어 지명 그대로**, 영문 번역 금지를 명시했다. RegionNormalizer는 Seoul/Gangnam/Gangnam-gu/Pangyo 등 흔한 영문 표기와 대소문자를 처리한다. Seoulish/GangnamStyle 같은 부분 일치는 제외한다. 지역이 정규화되면 기존 검색 필터가 적용되어 지역 null 공고를 조건 충족으로 추천하지 않는다.
+- 답변 입력에 공고별 `location_sido`, `location_sigungu`, `career_type`, `career_min/max`, `employment_type`, `deadline`(ISO 날짜 또는 null), `body_status`를 추가했다. 미기재 정보를 사용자 조건으로 채우지 않는다.
+- 시스템 프롬프트는 답변과 추천 사유 모두에서 데이터에 없는 지역·경력·마감 조건을 말하지 못하게 하고, 사용자 조건은 공고의 사실이 아님을 명시한다. 지역 정보 없음, 경력·마감 null, 본문 정보 부족을 그대로 밝히도록 지시한다. null 마감을 상시 채용으로 추정하지 않는다.
+- 프론트 카드의 기존 `job.location || "지역 미기재"` 표시를 확인했다. API 카드도 지역이 비었을 때 **지역 미기재**를 반환한다.
+- 수정 전 **10 failed / 3 passed → 13 passed** 확인: 실제 OpenAI 어댑터의 SDK 경계에서 슬롯 프롬프트/스키마와 답변 JSON·규칙을 검사한다. 지역·경력·마감 null이 그대로 전송되는 경우와 값이 있는 경우를 모두 포함하며 Fake LLM의 생성 문구에 기대지 않는다. 영문 지명과 카드 미기재 표시도 검증한다.
+
+### 실제 API 재확인
+
+`docker compose up -d --build api` 완료 후 `/api/health`의 DB 정상 상태를 확인하고, 기존 실제 **OpenAI / bge-m3 / Jev** 설정으로 새 세션에서 `POST /api/chat`을 실행했다. 키 값은 출력·저장하지 않았다.
+
+- 질문: **강남 백엔드 신입 공고 추천해줘**
+- HTTP **200**, ChatLog **16**, router **jev**, confidence **1.0**.
+- 슬롯: `job_category="백엔드"`, `location="강남"`, `career_years=0`, `skills=[]`, `employment_type=null`.
+- 답변 원문: **“조건에 맞는 공고를 찾지 못했어요. 지역이나 경력 조건을 조금 넓혀 볼까요?”**
+- 검색 ID·추천 카드 **0개**. 지역 미상 코그니텀 공고를 강남 공고라고 소개하지 않았고, 근거 없는 지역 주장이 없었다.
+- 라우팅 247ms, 슬롯 1061ms, 검색 1120ms, 전체 2440ms. 기록 비용 **$0.001246022(OpenAI+Jev 합계)**. usage와 설정 단가 기반 기록이며 계정 청구 대조는 아니다.
+- 한계: 실제 DB에서 조건에 맞는 공고가 없어 이번 호출에서는 **답변 생성 LLM 단계가 실행되지 않았다**. 따라서 생성 답변의 지역 null 처리에 대한 근거는 위 요청 조립·프롬프트 회귀 테스트이며, 실호출에서 해당 생성 경로까지 검증했다고 주장하지 않는다.
+- 비밀값 없는 로컬 원문 근거는 git 제외 `data/review_20261107_chat_results.json`에 보관한다.
+
+### 전체 검증·판단·남은 TODO
+
+- backend에서 공급자/키 환경변수 덮어쓰기 없이, 전용 `TEST_DATABASE_URL`만 지정해 `uv run pytest`: **191 passed / 4 live deselected**. 실제 저장소 `.env`는 그대로 두었다.
+- `uv run ruff check .` 통과, `uv run mypy src` **55 source files** 통과.
+- web: `npx vitest run` **18 passed(7 files)**, `npm run lint` 통과, `npm run build` 통과.
+- 판단: 일반 테스트의 실제 공급자 노출과 영문 지역명으로 인한 강남 필터 누락은 회귀 테스트 및 실호출 결과로 수정 확인했다. 추천 답변은 누락 필드를 전달하고 추측 금지 규칙을 적용했지만, 프롬프트만으로 모든 생성 오류를 보장하지는 않는다.
+- TODO: 결과 공고가 있는 조건에서 실제 생성 답변·추천 사유를 추가 확인하고, 기존 지역/날짜/본문 데이터 누락과 추천 직무 적합성 개선은 별도 작업으로 유지한다. 이번 작업은 재크롤링하지 않았다.
+- 별도 읽기 전용 코드 리뷰에서 검토 범위 내 수정 필요 지적은 없었다. 잔여 한계: HTTP/OpenAI 가드는 테스트 함수 fixture 구간에 적용되며, 수집 단계에는 fake 공급자·빈 키·dotenv 비활성화를 먼저 적용한다.
+- **작업 트리 정리 미완료:** 작업 중 다른 세션 변경으로 추정되는 파일이 계속 추가·수정되어 출처를 사용자에게 확인 요청했다. 아래 파일은 이번 두 수정에 포함하지 않고 보존했다. 임의 reset/stash/커밋은 하지 않았다: `backend/seeds/sites.json`, `backend/src/jobda/crawl/documents.py`, `backend/src/jobda/crawl/pattern_test.py`, `backend/src/jobda/parse/extractor.py`, `backend/src/jobda/pipeline/cli.py`, `backend/tests/test_pattern_test.py`, `backend/tests/test_jobkorea_detail.py`, `web/tests/ReactionLists.test.tsx`. 따라서 저장소 전체의 clean 상태는 다른 세션 변경 정리가 필요하다.
+
+---
+
 # 2026-11-07 J~K
 
 브랜치 `feat/jobda-slice1`. 최신 실행 기록이며 아래 F~I/A~E는 과거 기록이다.

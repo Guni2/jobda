@@ -89,7 +89,7 @@ def card_view(card: JobCardData) -> JobCard:
         id=j.id,
         company=j.company,
         title=j.title,
-        location=" ".join(filter(None, (j.location_sido, j.location_sigungu))),
+        location=" ".join(filter(None, (j.location_sido, j.location_sigungu))) or "지역 미기재",
         career_label=career,
         employment_type=j.employment_type,
         deadline=j.deadline,

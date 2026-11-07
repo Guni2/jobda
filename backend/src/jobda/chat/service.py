@@ -108,7 +108,15 @@ class ChatService:
                     t = time.monotonic()
                     out = self.llm.structured(
                         "제공된 공고만 근거로 추천하세요. 없는 공고·사실을 만들지 마세요. "
-                        "job_ids와 reasons는 제공된 ID만 사용하세요.",
+                        "job_ids와 reasons는 제공된 ID만 사용하세요. "
+                        "answer_text와 reasons 모두 "
+                        "공고 데이터에 없는 지역·경력·마감 등 조건은 말하지 마세요. "
+                        "사용자 조건은 공고의 사실이 아닙니다. 사용자 조건과 맞는지 확인 안 되는 항목은 "
+                        "'공고에 지역 정보가 없어요'처럼 그대로 밝히세요. 지역이 null이면 '지역 미기재'이며 "
+                        "지역 조건을 충족한다고 말하지 마세요. "
+                        "경력·마감이 null이어도 신입 가능·상시 채용으로 "
+                        "추정하지 마세요. body_status가 image_blocked 또는 empty이면 본문 정보가 부족함을 "
+                        "밝히고 확인되지 않은 업무나 자격을 만들지 마세요.",
                         json.dumps(
                             {
                                 "message": message,
@@ -117,6 +125,14 @@ class ChatService:
                                         "id": j.id,
                                         "company": j.company,
                                         "title": j.title,
+                                        "location_sido": j.location_sido,
+                                        "location_sigungu": j.location_sigungu,
+                                        "career_type": j.career_type,
+                                        "career_min": j.career_min,
+                                        "career_max": j.career_max,
+                                        "employment_type": j.employment_type,
+                                        "deadline": j.deadline.isoformat() if j.deadline else None,
+                                        "body_status": j.body_status,
                                         "skills": j.required_skills,
                                         "responsibilities": j.responsibilities,
                                     }

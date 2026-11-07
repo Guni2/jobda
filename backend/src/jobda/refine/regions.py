@@ -11,6 +11,22 @@ SIDO_NAMES = {
 }
 
 
+ENGLISH_NAMES = {
+    "seoul": "서울", "busan": "부산", "daegu": "대구", "incheon": "인천",
+    "gwangju": "광주", "daejeon": "대전", "ulsan": "울산", "sejong": "세종",
+    "gyeonggi-do": "경기", "gyeonggi": "경기", "gangwon-do": "강원", "gangwon": "강원",
+    "chungcheongbuk-do": "충북", "chungcheongnam-do": "충남",
+    "jeollabuk-do": "전북", "jeollanam-do": "전남",
+    "gyeongsangbuk-do": "경북", "gyeongsangnam-do": "경남", "jeju": "제주",
+    "gangnam-gu": "강남", "gangnam": "강남", "seocho-gu": "서초", "seocho": "서초",
+    "pangyo": "판교", "bundang-gu": "분당", "bundang": "분당",
+}
+_ENGLISH_REGION = re.compile(
+    r"(?<![A-Za-z가-힣])(" + "|".join(re.escape(k) for k in sorted(ENGLISH_NAMES, key=len, reverse=True))
+    + r")(?![A-Za-z가-힣])", re.IGNORECASE
+)
+
+
 class RegionNormalizer:
     def __init__(self, regions: list[dict[str, str]], aliases: list[dict[str, str]]) -> None:
         self.regions = sorted(regions, key=lambda r: len(r["sigungu"]), reverse=True)
@@ -24,8 +40,10 @@ class RegionNormalizer:
         return cls(read(regions), read(aliases))
 
     def normalize(self, text: str) -> tuple[str | None, str | None]:
+        text = _ENGLISH_REGION.sub(lambda match: ENGLISH_NAMES[match[0].lower()], text)
         for full, short in SIDO_NAMES.items():
             text = text.replace(full, short)
+        text = text.replace("전지역", " 전지역")
         for row in self.aliases:
             if re.search(r"(?<![가-힣])" + re.escape(row["alias"]) + r"(?![가-힣])", text):
                 return row["sido"], row["sigungu"] or None
