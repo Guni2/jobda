@@ -4,7 +4,7 @@
 
 ## J: Jev 라우터
 
-- 커밋: `feat(chat): jev router with llm fallback` (해시는 후속 K 기록에 기재).
+- 커밋: `16a07b8` — `feat(chat): jev router with llm fallback`.
 - `chat/router/` 패키지로 분리하고 기존 import를 export로 유지했다. 기본 Jev, confidence <0.7·오류·타임아웃이면 LLM fallback. 키 없음은 시작 경고·LLM 직행이며 LLM 1차에는 fallback이 없다.
 - 실제 결정 경로 `jev`, `jev→llm`, `llm`을 ChatLog에 기록한다. RouteDecision이 라우터 비용을 전달하고 서비스의 조건 추출·답변 비용에 한 번만 합산한다. 낮은 신뢰도와 응답 검증 실패에서도 확인된 Jev usage 비용을 보존한다.
 - 관리자 반응 API/화면: 기간 내 라우터별 처리 건수·평균 라우팅 지연(ms), fallback/(Jev 성공+fallback) 비율. LLM 직행은 분모에서 제외한다.
@@ -35,7 +35,72 @@
 
 ## K: 진행 기록
 
-공개 직무별 목록과 robots 확인 후 테스트·실수집 결과를 이곳에 추가한다. 기존 잡코리아 23 indexed 및 duplicate 3건은 보존한다.
+새 목록: `https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty`.
+검색어 대신 IT·개발 상위 직무 카테고리를 사용한다. 공개 HTTP 200과 응답 내 `condition.dutyCtgr=10031`, `dutyCtgrSelect=[10031]`, `Page=1`을 확인했다. Selenium 저장 DOM의 `duty_10031` 레이블도 **AI·개발·데이터**다. 일반 목록 `dev-gi-list` 안의 `td.tplTit strong/a`에서 GI_Read 링크만 추출한다. 광고·헤드헌팅 별도 영역·회사명 중복 링크·다음 페이지를 제외하고 첫 페이지 40개 고유 공고를 확인했다. 카테고리 공채는 여러 직무를 함께 모집할 수 있어 제목에 일반 공채가 남을 수 있다.
+
+[robots.txt](https://www.jobkorea.co.kr/robots.txt)는 HTTP 200이며 일반 브라우저 UA와 프로젝트 정책의 `*` 그룹에서 새 목록 경로가 허용된다. `/Recruit/JobList/SpaceClick` 금지는 유지하며 그 경로를 요청하지 않는다. 로그인·캡차·차단 우회·UA 변경·프록시를 추가하지 않았다. 사람인 시드·사이트·패턴을 변경하지 않았다.
+
+기존 잡코리아 23 indexed 및 duplicate 3건을 보존한다. production seed 중 잡코리아 항목만 선택해 `load_seed_sites`로 DB에 반영했다. 목록 패턴 버전 3이며 상세 패턴은 유지했다. 간격 3.0초, 최대100요청, 캐시24시간 기본값을 유지한다.
+
+K의 URL·XPath 테스트 **2 failed → passed**를 확인한 뒤 전체 백엔드 **171 passed / 4 deselected**, ruff/mypy(55 files) 통과. 프론트 **18 passed**, ESLint·production build 통과. 별도 K 읽기 전용 리뷰도 수정 필요 지적 없음.
+
+### K 실수집·파싱
+
+`docker compose run --rm -T worker uv run --extra ml jobda pattern-test --site jobkorea --save`로 첫 페이지40건을 검사·저장했다. 차단·오류·예산 소진 없음, 실제40건 전부 검사했다.
+
+| 패턴 필드 | 성공 / 전체 | 비율 |
+| --- | ---: | ---: |
+| company / title | 각각 40 / 40 | 100% |
+| location | 0 / 40 | 0% |
+| posted_at / deadline | 각각 35 / 40 | 87.5% |
+| body | 28 / 40 | 70% |
+| body_images | 33 / 40 | 82.5% |
+| 모든 필드 | 0 / 40 | 0% |
+
+목록 XPath는 정상이며 상세 패턴의 근무지역 미등록과 날짜 없는 신규 형태5건은 기존 한계로 남긴다. 본문 일부가 `입사 지원하기` 같은 짧은 문장인 경우도 text로 분류되므로 70%는 충분한 본문 확보·정제 정확도 보증이 아니다. 차단된 이미지를 우회하지 않는다.
+
+| 실행 | 단계 | 입력 → 출력 | 실패 / 중복·건너뜀 | 비고 |
+| --- | --- | ---: | ---: | --- |
+| run13 | crawl | 40 → 40 | 0 / 0 | 신규 raw34 + 기존 raw6 갱신, skipped_images94, blocked 없음, 예산 소진 없음 |
+| run14 | parse | 40 → 40 | 0 / 0 | EasyOCR, 저장 이미지1건 처리. text28 / image_blocked12 / ocr0 / empty0 |
+| run14 | dedup | 40 → 40 | 0 / 0 | 기존 duplicate3건 보존, 새 중복 없음 |
+| run15 | refine | 40 → 40 | 0 / 0 | 실제 OpenAI gpt-4o, $0.2272325, 평균 호출지연1681ms |
+| run16 | index | 40 → 40 | 0 / 0 | 실제 bge-m3, 67청크, 외부 임베딩 API 비용 $0 |
+
+실제 crawl은 `jobda crawl --site jobkorea`, parse/dedup은 `jobda run --steps parse,dedup`으로 worker에서 실행했다. crawl·parse에는 사용하지 않는 LLM/임베더만 프로세스에서 Fake로 지정했으며 실제 수집 브라우저·파싱·OCR을 사용했다. 정제는 기존 .env의 실제 OpenAI를 사용하고 색인은 bge-m3를 사용한다. 기존 23개 Job ID(4~26)는 삭제하지 않는다.
+
+판단: 모델4.3GB 캐시의 Windows 복사는 심볼릭 링크 권한 오류로 실패했다. 불완전한 복사본만 절대 경로 확인 후 제거하고 공개 모델 캐시를 Linux Docker 볼륨 `jobda_jk_hf`로 스트리밍 복사해 재사용한다. 비밀값이나 원본 공고를 커밋하지 않는다. 모델 준비와 병렬로 정제를 진행하기 위해 refine/index를 별도 실행으로 나눈다. 정제에서도 사용하지 않는 임베더만 프로세스에서 Fake로 지정하며 실제 정제 모델을 바꾸지 않는다.
+
+최종 DB: 잡코리아57공고, bge-m3 청크93개, 기존 Job ID4~26의23개 전부 보존. index는 Linux 캐시를 mount하고 HF/Transformers offline 모드에서 실행해 모델 파일 재다운로드 없이 처리했다. OpenAI 비용은 응답 usage와 설정 단가로 계산한 기록값이며 계정 청구서 대조값은 아니다.
+
+`docker compose up -d --build api` 실행 완료. 최신 API에서 `/api/health`는 DB 포함 정상, 관리자 반응 API는 routers/router_fallback_rate를 정상 반환한다.
+
+판단: 새 API에4.3GB 캐시를 다시 tar 복사하는 작업도 지연됐고 호스트 여유 메모리가 약1GB로 줄었다. 해당 복사·du 확인 프로세스만 종료하고, Compose의 API/worker에 공용 `hf_cache:/root/.cache/huggingface`를 추가했다. 볼륨명은 이미 정상 이전된 `jobda_jk_hf`이며 이후 재빌드에도 재사용한다. 기존 볼륨은 Compose 미생성 경고가 나오지만 정상 마운트되며 새 환경에는 Compose가 자동 생성한다. DB·data·수집 정책·worker manual 프로필은 유지한다. 모델 디스크 중복과 재다운로드를 막기 위한 최소 운영 변경이다.
+
+Compose 회귀 테스트는 캐시 마운트 누락으로 **1 failed → passed**를 확인했다. 최초 subprocess 검사에서 Windows CP949 디코딩 오류가 발생해, Docker/.env를 읽지 않고 기존 방식대로 YAML을 검사하도록 테스트를 수정한 뒤 의도한 실패를 재확인했다. 최종 전체 검증은 **pytest172 passed / 4 live deselected, ruff 통과, mypy55 files 통과, Vitest18 passed, ESLint·build 통과**다. 지정 jobda_test DB를 사용하며 테스트 프로세스만 Fake 설정으로 실행했다.
+
+### 실제 POST /api/chat 3건
+
+최신 API의 실제 OpenAI/bge-m3/Jev를 사용했다. 질문마다 별도 UUID 세션, history=[]/slots=null로 요청했고 저장된 ChatLog의 질문·세션·라우터·비용을 대조했다. 아래 비용은 **Jev+OpenAI 합계**이며 OpenAI 단독 비용이라고 표시하지 않는다. 신규 Jev 라우팅3건 평균234ms, fallback0/3이다. 키는 출력하지 않았다.
+
+| 질문 | HTTP / log ID | 추천 수 | 답변 요약·관찰 | 라우터 / 신뢰도 | 비용 USD |
+| --- | --- | ---: | --- | --- | ---: |
+| 강남 백엔드 신입 공고 추천해줘 | 200 / 12 | 1 | 코그니텀 AIOps 엔지니어(id50). **공고 지역은 빈 값인데 답변은 강남이라고 소개했다. 지역 조건 충족 검증 실패** | jev / 1.0 | 0.004001022 |
+| 자바 파이썬 백엔드 4년차 경력 공고 추천해줘 | 200 / 13 | 3 | 인투에듀 Python 풀스택(id30), 위쉬정보기술 Java(id40), 자비스 운영SW(id49) 추천. Java/Python 스킬·경력4년 슬롯 추출 | jev / 1.0 | 0.004706358 |
+| 데이터 엔지니어 공고 있어? | 200 / 14 | 1 | 피엠인터내셔널코리아 시니어 AI 및 데이터 분석 전문가(id47) 추천. **정확한 데이터 엔지니어 직무 일치는 아님** | jev / 0.99 | 0.004015938 |
+
+채팅 비용 합계 **$0.012723318**. 이번 정제비용 **$0.2272325(OpenAI)**와 합친 관측 총비용은 **$0.239955818(OpenAI+Jev)**다. 실제 Jev 모델/API 접근·선택·신뢰도·로그 기록을 확인했다. 유료 live 테스트는 별도로 실행하지 않았으며 기본4개 live 제외를 유지했다.
+
+### 판단·남은 TODO·사용자 확인
+
+1. J 커밋은 `16a07b8`. K는 이 섹션을 포함한 `feat(crawl): jobkorea it category list` 커밋이며 실제 해시는 Git/최종 답변에 기재한다. 브랜치 `feat/jobda-slice1`에 보존하고 push/merge하지 않는다.
+2. 별도 읽기 전용 리뷰는 J, K 목록, Compose 캐시 변경에서 수정 필요 지적 없음이었다. 최종 테스트·lint 성공은 위 실측 추천 품질 문제의 해결을 뜻하지 않는다.
+3. 첫 질문의 LLM 조건 추출이 location=`Gangnam`, job_category=`Backend`를 반환했다. 현재 지역 사전에서 영어 별칭을 인식하지 못해 강남 필터가 적용되지 않고 지역 미상 공고가 추천됐다. 답변의 강남 주장은 근거 부족이다. **TODO: 슬롯 지역을 사전의 정규화 값으로 제한하고, 알 수 없는 지역 조건을 조용히 해제하지 않으며, 답변에서도 미상 지역을 확정하지 않도록 회귀 테스트·수정 필요.** 이번 J/K 라우터·목록 범위에서 검색 동작을 추가 변경하지 않고 관찰을 공개한다.
+4. **TODO: 상세 패턴 근무지역0/40, 날짜5건 누락, 본문 이미지 차단12건·짧은 text 본문의 충분성, 추천 직무 적합성**을 후속 검수해야 한다. 공채·광고성 또는 복수 직무 공고가 상위 카테고리에 남으므로 IT 전용 제목만 보장하지 않는다. 사용자 확인은 추천 공고 원문·조건의 실제 일치 여부이며 우회 수집은 하지 않는다.
+5. **TODO: §0-5 라우터3종 정량 비교·라벨 평가셋과 confidence0.7 튜닝**은 후속 Phase10이다. 이번은 Jev 구현·fallback 동작 검증이며 비교 평가 완료가 아니다.
+6. `TODO(verify-docs)`로 남길 Jev 핵심 API·가격 미확인 항목은 없다. 계정별 청구와 usage 기반 비용 대조는 사용자 콘솔 확인이 필요하다. 실제 키를 다시 입력하거나 추가 승인을 기다려야 하는 구현 항목은 없다.
+
+최종 검증 명령: backend에서 지정 TEST_DATABASE_URL 및 테스트용 프로세스 Fake 설정으로 `uv run pytest`, `uv run ruff check .`, `uv run mypy src`; web에서 `npx vitest run`, `npm run lint`, `npm run build`. API 재빌드·health·관리자 통계·실제3채팅을 확인했다. data/·원본·비밀값은 커밋 대상에서 제외한다.
 
 ---
 

@@ -27,6 +27,7 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+      - hf_cache:/root/.cache/huggingface
     depends_on:
       db:
         condition: service_healthy
@@ -43,8 +44,11 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+      - hf_cache:/root/.cache/huggingface
     depends_on:
       db:
         condition: service_healthy
 volumes:
   jobda_db:
+  hf_cache:
+    name: jobda_jk_hf

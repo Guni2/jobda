@@ -32,15 +32,15 @@
   {
     "name": "잡코리아",
     "base_domain": "www.jobkorea.co.kr",
-    "list_url": "https://www.jobkorea.co.kr/Search/?stext=%EA%B0%9C%EB%B0%9C%EC%9E%90",
+    "list_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
     "enabled": true,
     "asset_domains": ["file1.jobkorea.co.kr", "file2.jobkorea.co.kr", "jrsfile.jobkorea.co.kr"],
     "patterns": [
       {
         "page_type": "list",
-        "sample_url": "https://www.jobkorea.co.kr/Search/?stext=%EA%B0%9C%EB%B0%9C%EC%9E%90",
+        "sample_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
         "fields": {
-          "job_link": "//a[contains(@href, '/Recruit/GI_Read/') and contains(@class, 'max-w-')]"
+          "job_link": "//*[@id='dev-gi-list']//td[contains(concat(' ', normalize-space(@class), ' '), ' tplTit ')]//strong/a[contains(@href, '/Recruit/GI_Read/')]"
         }
       },
       {
