@@ -94,13 +94,19 @@ class ChatService:
                     " ".join(filter(None, [slots.job_category, *slots.skills])),
                     slots.skills,
                     filters,
-                )
+                ) if not slots.location or sido or sigungu else []
                 times["search"] = int((time.monotonic() - t) * 1000)
                 retrieved = [h.job_id for h in hits]
                 jobs = [job for h in hits[:5] if (job := self.db.get(Job, h.job_id)) is not None]
                 reasons: dict[int, str] = {}
                 if not jobs:
-                    answer = "조건에 맞는 공고를 찾지 못했어요. 지역이나 경력 조건을 조금 넓혀 볼까요?"
+                    if slots.location and not (sido or sigungu):
+                        answer = "요청하신 지역을 확인하지 못했어요. 시도나 시군구 이름을 알려주세요."
+                    elif slots.location:
+                        answer = (f"요청 조건에서 {slots.location} 지역이 일치하는 공고를 찾지 못했어요. "
+                                  "지역이나 경력 조건을 조금 넓혀 볼까요?")
+                    else:
+                        answer = "조건에 맞는 공고를 찾지 못했어요. 지역이나 경력 조건을 조금 넓혀 볼까요?"
                     selected = []
                 elif not self.budget.allow():
                     answer, selected = "지금은 간단 모드로 검색 결과만 보여드려요.", [j.id for j in jobs]
@@ -112,6 +118,8 @@ class ChatService:
                         "answer_text와 reasons 모두 "
                         "공고 데이터에 없는 지역·경력·마감 등 조건은 말하지 마세요. "
                         "사용자 조건은 공고의 사실이 아닙니다. 사용자 조건과 맞는지 확인 안 되는 항목은 "
+                        "명확히 구분하세요. 사용자가 요청한 조건과 공고 값이 다르거나 비어 있으면 "
+                        "그 사실을 말하세요. "
                         "'공고에 지역 정보가 없어요'처럼 그대로 밝히세요. 지역이 null이면 '지역 미기재'이며 "
                         "지역 조건을 충족한다고 말하지 마세요. "
                         "경력·마감이 null이어도 신입 가능·상시 채용으로 "
@@ -120,6 +128,7 @@ class ChatService:
                         json.dumps(
                             {
                                 "message": message,
+                                "requested_conditions": slots.model_dump(),
                                 "jobs": [
                                     {
                                         "id": j.id,

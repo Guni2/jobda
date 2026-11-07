@@ -87,4 +87,4 @@ def test_answer_request_contains_posting_facts_and_missing_data_rules(db, add_jo
 
 def test_card_labels_missing_region_without_using_requested_location(add_job):
     job = add_job(location_sido=None, location_sigungu=None)
-    assert card_view(JobCardData(job, "", [])).location == "지역 미기재"
+    assert card_view(JobCardData(job, "", [])).location == "지역 정보 없음"
