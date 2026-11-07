@@ -1,16 +1,74 @@
 import os
 from collections.abc import Iterator
 
+import httpx
+import openai
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from jobda.api.deps import get_db
-from jobda.api.main import create_app
+from jobda.config import Settings, get_settings
 from jobda.db import models  # noqa: F401
 from jobda.db.base import Base
 from jobda.db.models import Job, RawPosting, Site
+
+_OFFLINE_ENV = {
+    "LLM_PROVIDER": "fake",
+    "EMBEDDER": "fake",
+    "ROUTER": "llm",
+    "OCR_ENGINE": "fake",
+    "OPENAI_API_KEY": "",
+    "JEV_API_KEY": "",
+}
+_LIVE_SETTINGS = pytest.StashKey[tuple[object, dict[str, str | None]]]()
+
+
+def pytest_configure(config):
+    # Run before collection: API/CLI imports can populate the settings cache.
+    original_env = {key: os.environ.get(key) for key in (*_OFFLINE_ENV, "DATABASE_URL")}
+    config.stash[_LIVE_SETTINGS] = (Settings.model_config.get("env_file"), original_env)
+    patch = pytest.MonkeyPatch()
+    patch.setitem(Settings.model_config, "env_file", None)
+    for key, value in _OFFLINE_ENV.items():
+        patch.setenv(key, value)
+    patch.setenv("DATABASE_URL", os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://unused/test"))
+    get_settings.cache_clear()
+    config.add_cleanup(patch.undo)
+    config.add_cleanup(get_settings.cache_clear)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_session_settings(request):
+    yield request.config.stash[_LIVE_SETTINGS]
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def isolated_test_settings(request, isolated_session_settings):
+    get_settings.cache_clear()
+    with pytest.MonkeyPatch.context() as patch:
+        if request.node.get_closest_marker("live"):
+            env_file, original_env = isolated_session_settings
+            patch.setitem(Settings.model_config, "env_file", env_file)
+            for key, value in original_env.items():
+                if value is None:
+                    patch.delenv(key, raising=False)
+                else:
+                    patch.setenv(key, value)
+        else:
+            def forbidden(*args, **kwargs):
+                pytest.fail("Offline test attempted a real HTTP request or OpenAI client construction")
+
+            # ASGI/MockTransport stay available; actual HTTP and paid clients fail closed.
+            patch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
+            patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbidden)
+            patch.setattr(openai.OpenAI, "__init__", forbidden)
+            patch.setattr(openai.AsyncOpenAI, "__init__", forbidden)
+        try:
+            yield
+        finally:
+            get_settings.cache_clear()
 
 
 @pytest.fixture(scope="session")
@@ -69,6 +127,9 @@ def add_job(db):
 
 @pytest.fixture
 def client(db):
+    from jobda.api.deps import get_db
+    from jobda.api.main import create_app
+
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as client:
