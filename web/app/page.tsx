@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { postChat } from "@/lib/api";
+import { postChatStream } from "@/lib/api";
 import { getSessionId } from "@/lib/session";
 import { useStored } from "@/lib/storage";
 import type { JobCard as Job, SlotsView } from "@/lib/types";
@@ -35,14 +35,19 @@ export default function Page() {
     setMessages(next);
     let finalMessages: ChatMessage[];
     let nextSlots = slots;
+    const answerId = crypto.randomUUID();
+    let streamed = "";
     try {
-      const response = await postChat({session_id: getSessionId(), message,
-        history: messages.slice(-20).map(m => ({role: m.role, content: m.content})), slots});
+      const response = await postChatStream({session_id: getSessionId(), message,
+        history: messages.slice(-20).map(m => ({role: m.role, content: m.content})), slots}, piece => {
+        streamed += piece;
+        setMessages([...next, {id: answerId, role: "assistant", content: streamed, streaming: true}]);
+      });
       nextSlots = response.slots;
       setSlots(response.slots);
-      finalMessages = [...next, {id: crypto.randomUUID(), role: "assistant", content: response.answer, response}];
+      finalMessages = [...next, {id: answerId, role: "assistant", content: response.answer, response}];
     } catch (e) {
-      finalMessages = [...next, {id: crypto.randomUUID(), role: "assistant", content: e instanceof Error ? e.message : "연결을 확인하고 다시 시도해 주세요."}];
+      finalMessages = [...next, {id: answerId, role: "assistant", content: e instanceof Error ? e.message : "연결을 확인하고 다시 시도해 주세요."}];
     } finally { busy.current = false; setLoading(false); }
     setMessages(finalMessages);
     saveChats([{id, title: next[0].content.slice(0, 20), messages: finalMessages, slots: nextSlots},

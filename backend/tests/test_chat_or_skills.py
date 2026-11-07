@@ -58,14 +58,13 @@ def test_answer_prompt_states_or_semantics_and_plain_style(db, add_job):
     prompts: list[str] = []
     result = _service(db, [job.id], prompts).handle("s", "자바 파이썬 백엔드", [], None)
     assert "하나라도" in prompts[0]
-    assert "마크다운" in prompts[0]
-    assert result.answer == "추천해요"
+    assert "마크다운" in prompts[0] and "굵게" in prompts[0]
+    assert result.answer == "**추천**해요"
 
 
-def test_clean_answer_strips_markdown_and_list_markers():
-    raw = "사용자의 조건에 맞는 공고예요.\n\n1. **위쉬정보기술㈜** - Java\n   - \n**지역:** 서울"
-    assert clean_answer(raw) == "사용자의 조건에 맞는 공고예요. 위쉬정보기술㈜ - Java 지역: 서울"
-
+def test_clean_answer_keeps_markdown_but_drops_headings():
+    raw = "## 결과\n**3건**을 찾았어요.\n\n\n\n- **위쉬정보기술** — Java\n"
+    assert clean_answer(raw) == "결과\n**3건**을 찾았어요.\n\n- **위쉬정보기술** — Java"
 
 
 def test_answer_prompt_asks_a_tailored_closing_question(db, add_job):

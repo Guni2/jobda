@@ -27,7 +27,27 @@ def recording_client(respond):
             model="test",
         )
 
-    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
+    class _Stream:
+        def __init__(self, completion):
+            self.completion = completion
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def get_final_completion(self):
+            return self.completion
+
+    def stream(**kwargs):
+        kwargs.pop("stream_options", None)
+        return _Stream(parse(**kwargs))
+
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse, stream=stream)))
     return OpenAIClient("unused", "test", 0, 0, client=sdk), calls
 
 

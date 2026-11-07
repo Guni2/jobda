@@ -38,3 +38,49 @@ export const admin = {
   },
   getPatterns: (siteId: number) => adminRequest<PatternView[]>(`/sites/${siteId}/patterns`),
 };
+
+/** POST /api/chat/stream: calls onDelta for each answer piece, resolves with the final response. */
+export async function postChatStream(req: ChatRequest, onDelta: (text: string) => void): Promise<ChatResponse> {
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + "/api/chat/stream", {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(req),
+    });
+  } catch {
+    throw new ApiError(0, "서버에 연결할 수 없어요. 백엔드가 실행 중인지 확인해 주세요.");
+  }
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : "요청을 처리하지 못했어요.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let done: ChatResponse | null = null;
+  const handle = (block: string) => {
+    let event = "message";
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+    }
+    if (!data.length) return;
+    const payload = JSON.parse(data.join("\n"));
+    if (event === "delta") onDelta(payload.text);
+    else if (event === "done") done = payload as ChatResponse;
+    else if (event === "error") throw new ApiError(503, payload.detail ?? "답변을 준비하지 못했어요.");
+  };
+  for (;;) {
+    const { value, done: finished } = await reader.read();
+    buffer += decoder.decode(value, { stream: !finished }).replace(/\r\n/g, "\n");
+    let cut: number;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      handle(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+    }
+    if (finished) break;
+  }
+  if (buffer.trim()) handle(buffer);
+  if (!done) throw new ApiError(503, "답변을 끝까지 받지 못했어요. 다시 시도해 주세요.");
+  return done;
+}

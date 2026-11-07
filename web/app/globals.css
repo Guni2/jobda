@@ -87,7 +87,16 @@ button { color: inherit; }
 .assistant-message { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 36px; }
 .assistant-avatar { color: var(--accent); margin-top: 4px; flex-shrink: 0; }
 .assistant-content { flex: 1; min-width: 0; }
-.answer-text { font-size: 13px; line-height: 1.9; white-space: pre-wrap; margin: 13px 0 20px; color: #d6d3ca; }
+.answer-text { font-size: 14px; line-height: 1.8; margin: 13px 0 20px; color: #d6d3ca; }
+.answer-text p { margin: 0 0 12px; }
+.answer-text p:last-child { margin-bottom: 0; }
+.answer-text ul, .answer-text ol { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; }
+.answer-text ul { list-style: disc; }
+.answer-text ol { list-style: decimal; }
+.answer-text li::marker { color: var(--muted); }
+.answer-text strong { color: var(--ink); font-weight: 650; }
+.answer-text.is-streaming > :last-child::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 3px; vertical-align: -2px; background: var(--accent); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
 .slot-tags, .skill-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .slot-tags>span { color: #9fb5d9; background: #7b9bd10d; border: 1px solid #7b9bd133; border-radius: 5px; padding: 4px 8px; font-size: 10px; }
 .job-list { display: grid; gap: 12px; }
@@ -118,7 +127,7 @@ button { color: inherit; }
 .loading-spinner { flex: none; height: 16px; width: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } .loading-dot, .loading-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } .loading-dot, .loading-spinner, .answer-text.is-streaming > :last-child::after { animation: none; } }
 @media (max-width: 767px) {
   .sidebar { transform: translateX(-100%); transition: transform .2s; width: 254px; }
   .sidebar.is-open { transform: translateX(0); }

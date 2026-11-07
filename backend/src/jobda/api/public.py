@@ -1,13 +1,18 @@
+import json
+import queue
+import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from jobda.api.deps import get_chat_service, get_db
 from jobda.api.schemas import ChatRequest, ChatResponse, EventIn, JobCard, PopularJob, SlotsView, card_view
-from jobda.chat.service import ChatService, JobCardData
+from jobda.chat.service import ChatResult, ChatService, JobCardData
 from jobda.db.models import ChatLog, Event, Job
 from jobda.llm.base import LLMError, LLMRefusal
 
@@ -25,6 +30,10 @@ def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_serv
         raise HTTPException(
             status_code=503, detail="답변을 준비하지 못했어요. 잠시 후 다시 시도해 주세요."
         ) from None
+    return _response(result)
+
+
+def _response(result: ChatResult) -> ChatResponse:
     return ChatResponse(
         answer=result.answer,
         route=result.route,
@@ -32,6 +41,43 @@ def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_serv
         jobs=[card_view(c) for c in result.cards],
         chat_log_id=result.chat_log_id,
     )
+
+
+def _sse(event: str, data: object) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/chat/stream")
+def chat_stream(
+    req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)]
+) -> StreamingResponse:
+    """Same as /chat, but answer text arrives as `delta` events and the cards in one `done` event."""
+    events: queue.Queue[tuple[str, object] | None] = queue.Queue()
+
+    def work() -> None:
+        try:
+            result = service.handle(
+                req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
+                on_text=lambda piece: events.put(("delta", {"text": piece})),
+            )
+            events.put(("done", _response(result).model_dump(mode="json")))
+        except (LLMError, LLMRefusal, ValueError):
+            events.put(("error", {"detail": "답변을 준비하지 못했어요. 잠시 후 다시 시도해 주세요."}))
+        except Exception:
+            events.put(("error", {"detail": "답변을 준비하지 못했어요. 잠시 후 다시 시도해 주세요."}))
+            raise
+        finally:
+            events.put(None)
+
+    def stream() -> Iterator[str]:
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        while (item := events.get()) is not None:
+            yield _sse(*item)
+        worker.join()
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/jobs/popular", response_model=list[PopularJob])

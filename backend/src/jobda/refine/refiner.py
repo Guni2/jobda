@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobda.db.models import Job, ParsedPosting, PipelineRun, RawPosting
-from jobda.llm.base import LLMClient, LLMError, LLMRefusal, LLMResult, T
+from jobda.llm.base import LLMClient, LLMError, LLMRefusal, LLMResult, T, TextSink, structured_streaming
 from jobda.refine.openai_schema import JobPostingLLM, to_domain
 from jobda.refine.prompts import SYSTEM_BASELINE, SYSTEM_V1, build_user_prompt
 from jobda.refine.regions import RegionNormalizer
@@ -23,6 +23,15 @@ class _TrackedClient:
 
     def structured(self, system: str, user: str, schema: type[T]) -> LLMResult[T]:
         result = self.llm.structured(system, user, schema)
+        self.cost += result.cost_usd
+        self.latency += result.latency_ms
+        self.model = result.model
+        return result
+
+    def structured_stream(
+        self, system: str, user: str, schema: type[T], field: str, on_text: TextSink
+    ) -> LLMResult[T]:
+        result = structured_streaming(self.llm, system, user, schema, field, on_text)
         self.cost += result.cost_usd
         self.latency += result.latency_ms
         self.model = result.model

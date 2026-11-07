@@ -14,7 +14,7 @@ from jobda.chat.router import Route, Router
 from jobda.chat.slots import Slots, extract_slots
 from jobda.db.models import ChatLog, Job
 from jobda.index.embedder import Embedder
-from jobda.llm.base import LLMClient
+from jobda.llm.base import LLMClient, TextSink, structured_streaming
 from jobda.refine.refiner import _TrackedClient
 from jobda.refine.regions import RegionNormalizer
 from jobda.search.filters import SearchFilters
@@ -41,10 +41,13 @@ ANSWER_PROMPT = (
     "[사실] 공고 데이터에 없는 지역·경력·마감·업무는 말하지 마세요. 값이 비어 있으면 추정하지 말고 "
     "'지역 미기재'처럼 짧게 밝히세요. 사용자 조건과 다른 점이 있으면 솔직하게 말하세요. "
     "body_status가 image_blocked나 empty면 본문은 원문에서 확인해야 한다고 알려주세요. "
-    "[answer_text] 사용자를 '사용자님'이라 부르지 말고 친근한 존댓말로 2~3문장. "
-    "몇 건을 찾았는지와 전체적인 특징만 요약하고, 공고별 세부 정보는 카드에 따로 보이니 반복하지 마세요. "
-    "마크다운(별표, 목록, 번호, 제목)을 쓰지 말고 한국어로만 쓰세요. "
-    "마지막 문장은 다음 대화를 이끄는 제안 질문 하나로 끝내세요. requested_conditions와 찾은 공고를 보고 "
+    "[answer_text] 마크다운으로 ChatGPT처럼 읽기 좋게 쓰세요. 사용자를 '사용자님'이라 부르지 말고 "
+    "친근한 존댓말을 쓰세요. 구성: 첫 문단은 찾은 결과를 한두 문장으로 요약하고 핵심어(건수·지역·기술)를 "
+    "**굵게** 표시합니다. 이어서 추천 공고마다 글머리표 한 줄('- **회사명** — 조건과 맞는 점')을 씁니다. "
+    "마지막 문단은 다음 대화를 이끄는 제안 질문 하나입니다. "
+    "제목(#)·표·코드블록은 쓰지 말고 한국어로만 쓰세요. "
+    "문단 사이는 빈 줄로 나누세요. "
+    "제안 질문은 requested_conditions와 찾은 공고를 보고 "
     "이번 대화에 맞게 직접 만드세요. 사용자가 이미 말한 조건(지역·경력·기술·직무)을 다시 묻지 말고, "
     "아직 말하지 않은 조건으로 좁히거나 인접한 지역·기술·직무로 넓히는 제안을 하세요. "
     "형식은 '~도 찾아드릴까요?' 또는 '~로 좁혀 볼까요?'처럼 상담원이 제안하는 말투입니다. "
@@ -52,14 +55,12 @@ ANSWER_PROMPT = (
     "(예: 'Python을 쓰는 서울 구로구 경력직 공고예요')을 말하세요. 마크다운 금지."
 )
 
-_MD = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
-_LIST = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*", re.MULTILINE)
+_HEADING = re.compile(r"^#+\s*", re.MULTILINE)
 
 
 def clean_answer(text: str) -> str:
-    """Flatten LLM markdown into the plain sentences the chat bubble renders."""
-    text = _LIST.sub("", _MD.sub("", text))
-    return re.sub(r"\s+", " ", text).strip()
+    """Keep the markdown the chat bubble renders, minus headings and runs of blank lines."""
+    return re.sub(r"\n{3,}", "\n\n", _HEADING.sub("", text)).strip()
 
 
 def _matched_skills(job: Job, wanted: list[str]) -> list[str]:
@@ -103,8 +104,16 @@ class ChatService:
         self.router = router
 
     def handle(
-        self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None
+        self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None,
+        on_text: TextSink | None = None,
     ) -> ChatResult:
+        streamed = [False]
+
+        def sink(piece: str) -> None:
+            streamed[0] = True
+            if on_text is not None:
+                on_text(piece)
+
         started = time.monotonic()
         self.llm.cost, self.llm.latency = 0.0, 0
         decision = self.router.route(message, history)
@@ -146,7 +155,8 @@ class ChatService:
                     answer, selected = "지금은 간단 모드로 검색 결과만 보여드려요.", [j.id for j in jobs]
                 else:
                     t = time.monotonic()
-                    out = self.llm.structured(
+                    out = structured_streaming(
+                        self.llm,
                         ANSWER_PROMPT,
                         json.dumps(
                             {
@@ -174,6 +184,8 @@ class ChatService:
                             ensure_ascii=False,
                         ),
                         AnswerOut,
+                        "answer_text",
+                        sink,
                     ).value
                     answer = clean_answer(out.answer_text)
                     chosen = set(filter_answer_ids(out.job_ids, [j.id for j in jobs]))
@@ -198,16 +210,19 @@ class ChatService:
             faq = search_faq(self.db, self.embedder, message)
             answer = faq.answer if faq else "관련 안내를 찾지 못했어요."
         elif decision.route == "smalltalk":
-            answer = self.llm.structured(
+            answer = structured_streaming(
+                self.llm,
                 "당신은 채용공고 추천 서비스 잡다입니다. 이 정체성을 밝히고, "
                 "지역·직무·경력·기술로 공고 추천과 서비스 안내를 할 수 있다고 "
                 "한국어로 짧게 안내하세요. 서비스 안내도 가능하다는 말을 포함하세요. "
                 "일반 비서처럼 '무엇이든 도와드려요'라고 하지 마세요.",
-                message, SmalltalkOut
+                message, SmalltalkOut, "answer_text", sink,
             ).value.answer_text
         else:
             answer = ("저는 채용공고 추천 서비스 잡다예요. "
                       "지역·직무·경력·기술로 공고 추천과 서비스 안내를 도와드려요.")
+        if not streamed[0] and on_text is not None:
+            on_text(answer)
         times["total"] = int((time.monotonic() - started) * 1000)
         log = ChatLog(
             session_id=session_id,
