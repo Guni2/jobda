@@ -333,3 +333,25 @@ def test_legacy_and_boolean_budget_metadata_mix(client, db, legacy_exhausted, ne
     assert data["meta"]["budget_exhausted_by_site"] == {"legacy": legacy_exhausted, "new": new_exhausted}
     assert data["status"] == ("partial" if exhausted else "done")
     assert data["meta"]["status"] == ("partial" if exhausted else "success")
+
+
+def test_crawl_resumed_after_budget_is_done_when_nothing_failed(client, db):
+    site = Site(name="잡코리아", base_domain="www.jobkorea.co.kr", list_url="https://www.jobkorea.co.kr/x")
+    db.add(site)
+    db.flush()
+    db.add(RawPosting(site_id=site.id, source_id="1", url="u1", raw_hash="h", status="indexed"))
+    first, second = PipelineRun(status="partial"), PipelineRun(status="success")
+    db.add_all([first, second])
+    db.flush()
+    db.add_all(
+        [
+            PipelineStepRun(
+                run_id=first.id, step="crawl", in_count=40, out_count=1, meta={"budget_exhausted": True}
+            ),
+            PipelineStepRun(run_id=second.id, step="crawl", in_count=40, out_count=0, meta={"duplicates": 1}),
+        ]
+    )
+    db.flush()
+    crawl = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][0]
+    assert crawl["status"] == "done"
+    assert crawl["meta"]["budget_exhausted"] is True
