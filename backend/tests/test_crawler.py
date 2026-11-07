@@ -87,15 +87,21 @@ def test_images_saved(db, setup_crawl):
 
 def frame_setup(db, setup):
     from jobda.db.models import CrawlPattern
+
     site, _, driver, _, _, urls = setup
-    pattern = db.scalar(select(CrawlPattern).where(
-        CrawlPattern.site_id == site.id, CrawlPattern.page_type == "detail"))
+    pattern = db.scalar(
+        select(CrawlPattern).where(CrawlPattern.site_id == site.id, CrawlPattern.page_type == "detail")
+    )
     pattern.fields = pattern.fields | {
-        "body_frame": "//iframe", "body": "//article", "body_images": "//article//img/@src"}
+        "body_frame": "//iframe",
+        "body": "//article",
+        "body_images": "//article//img/@src",
+    }
     for i, url in enumerate(urls, 1):
         driver.pages[url] += f'<iframe src="/frame/{i}"></iframe>'
         driver.pages[f"https://{site.base_domain}/frame/{i}"] = (
-            '<article>실제 본문<img src="/body.png"></article>')
+            '<article>실제 본문<img src="/body.png"></article>'
+        )
     return pattern
 
 
@@ -105,6 +111,7 @@ def test_frame_body_saved_and_parsed(db, setup_crawl):
     from jobda.parse.ocr.fake import FakeOCR
     from jobda.parse.step import parse_step
     from jobda.pipeline.runner import Deps
+
     frame_setup(db, setup_crawl)
     assert execute(db, setup_crawl).fetched == 3
     raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
@@ -130,11 +137,16 @@ def test_frame_alone_change_resets_status(db, setup_crawl):
 
 def test_frame_requests_share_delay_budget(db, setup_crawl):
     from dataclasses import replace
+
     frame_setup(db, setup_crawl)
     site, run, driver, config, cache, urls = setup_crawl
     sleeps = []
-    policy = CrawlPolicy(replace(config, request_delay_sec=3, max_requests_per_run=3), None,
-                         clock=lambda: 0, sleep=sleeps.append)
+    policy = CrawlPolicy(
+        replace(config, request_delay_sec=3, max_requests_per_run=3),
+        None,
+        clock=lambda: 0,
+        sleep=sleeps.append,
+    )
     result = crawl_site(db, site, driver, policy, cache, run.id)
     assert driver.opened == [site.list_url, urls[0], f"https://{site.base_domain}/frame/1"]
     assert policy.requests_made == 3
@@ -153,10 +165,13 @@ def test_frame_robots_disallowed(db, setup_crawl):
 
 def test_asset_hosts_allowed_and_skipped(db, setup_crawl):
     from dataclasses import replace
+
     site, run, driver, config, cache, urls = setup_crawl
     site.asset_domains = ["cdn.example.org"]
     for url in urls:
-        driver.pages[url] += '<div class="body"><img src="https://cdn.example.org/a.png"><img src="https://evil.org/a.png"></div>'
+        driver.pages[url] += (
+            '<div class="body"><img src="https://cdn.example.org/a.png"><img src="https://evil.org/a.png"></div>'
+        )
     driver.files["https://cdn.example.org/a.png"] = b"cdn"
     policy = CrawlPolicy(replace(config, asset_domains=("cdn.example.org",)), None)
     result = crawl_site(db, site, driver, policy, cache, run.id)
@@ -177,9 +192,11 @@ def test_external_frame_rejected_without_request(db, setup_crawl):
 
 def test_image_403_stops_site(db, setup_crawl, monkeypatch):
     import httpx
+
     def blocked(url):
         response = httpx.Response(403, request=httpx.Request("GET", url))
         response.raise_for_status()
+
     monkeypatch.setattr(setup_crawl[2], "fetch_bytes", blocked)
     result = execute(db, setup_crawl)
     assert result.blocked == "image HTTP 403"
@@ -190,6 +207,7 @@ def test_crawl_step_unchanged_is_not_skipped(db, setup_crawl, monkeypatch, tmp_p
     from jobda.config import Settings
     from jobda.pipeline import steps
     from jobda.pipeline.runner import Deps
+
     site, run, driver, _, _, _ = setup_crawl
     site.request_delay_sec = 0
     monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
@@ -207,17 +225,21 @@ def test_partial_site_failure_keeps_saved_counts(db, setup_crawl, monkeypatch, t
     from jobda.config import Settings
     from jobda.pipeline import steps
     from jobda.pipeline.runner import Deps
+
     site, run, driver, _, _, urls = setup_crawl
     site.request_delay_sec = 0
     original = driver.open
+
     def open_url(url):
         if url == urls[1]:
             raise httpx.ReadTimeout("test timeout")
         original(url)
+
     monkeypatch.setattr(driver, "open", open_url)
     monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
-    result = steps.crawl_step(db, run, Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None),
-                              site.name)
+    result = steps.crawl_step(
+        db, run, Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None), site.name
+    )
     assert result.in_count == 3
     assert result.out_count == db.scalar(select(func.count()).select_from(RawPosting)) == 2
     assert result.failed_count == 1
@@ -225,6 +247,7 @@ def test_partial_site_failure_keeps_saved_counts(db, setup_crawl, monkeypatch, t
 
 def test_newly_allowed_images_reparse_unchanged_html(db, setup_crawl):
     from dataclasses import replace
+
     site, run, driver, config, cache, urls = setup_crawl
     for url in urls:
         driver.pages[url] += '<div class="body"><img src="https://cdn.example.org/body.png"></div>'
@@ -248,8 +271,9 @@ def test_budget_exhaustion_is_partial_run_and_step(db, setup_crawl, monkeypatch,
     site, _, driver, _, _, _ = setup_crawl
     site.max_requests_per_run = 2
     site.request_delay_sec = 0
-    monkeypatch.setitem(steps.STEP_REGISTRY, "crawl",
-                        lambda db, run, deps: steps.crawl_step(db, run, deps, site.name))
+    monkeypatch.setitem(
+        steps.STEP_REGISTRY, "crawl", lambda db, run, deps: steps.crawl_step(db, run, deps, site.name)
+    )
     monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
     run = run_pipeline(db, ["crawl"], Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None))
     row = db.scalar(select(PipelineStepRun).where(PipelineStepRun.run_id == run.id))
@@ -258,3 +282,64 @@ def test_budget_exhaustion_is_partial_run_and_step(db, setup_crawl, monkeypatch,
     assert row.meta["budget_exhausted"] is True
     assert (row.in_count, row.out_count, row.failed_count) == (3, 1, 0)
     assert step_views([row])[0].status == "partial"
+
+
+def _with_page_param(db, site, param="Page"):
+    from jobda.db.models import CrawlPattern
+
+    listing = db.scalar(
+        select(CrawlPattern).where(
+            CrawlPattern.site_id == site.id,
+            CrawlPattern.page_type == "list",
+            CrawlPattern.is_active.is_(True),
+        )
+    )
+    listing.fields = {**listing.fields, "page_param": param}
+    db.flush()
+
+
+def test_page_url_sets_or_replaces_the_page_parameter():
+    from jobda.crawl.crawler import page_url
+
+    base = "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty"
+    assert page_url(base, "Page", 1) == base
+    assert page_url(base, "Page", 3) == base + "&Page=3"
+    assert page_url(base + "&Page=2", "Page", 4) == base + "&Page=4"
+
+
+def test_max_pages_reads_later_list_pages_and_dedups(db, setup_crawl):
+    from jobda.crawl.crawler import page_url
+
+    site, run, driver, config, cache, urls = setup_crawl
+    _with_page_param(db, site)
+    extra = f"https://{site.base_domain}/zf_user/jobs/relay/view?rec_idx=4"
+    root = Path("tests/fixtures/html")
+    list_html = (root / "saramin_list.html").read_text(encoding="utf-8")
+    # Page 2 repeats posting 3 and adds posting 4.
+    driver.pages[page_url(site.list_url, "Page", 2)] = list_html.replace("rec_idx=1", "rec_idx=4").replace(
+        "rec_idx=2", "rec_idx=3"
+    )
+    driver.pages[extra] = (
+        (root / "saramin_detail_1.html").read_text(encoding="utf-8").replace("백엔드", "프론트엔드")
+    )
+    r = crawl_site(db, site, driver, CrawlPolicy(config, None), cache, run.id, max_pages=2)
+    assert (r.listed, r.fetched, r.errors) == (4, 4, 0)
+    assert page_url(site.list_url, "Page", 2) in driver.opened
+
+
+def test_without_page_param_only_the_first_page_is_read(db, setup_crawl):
+    site, run, driver, config, cache, urls = setup_crawl
+    r = crawl_site(db, site, driver, CrawlPolicy(config, None), cache, run.id, max_pages=3)
+    assert r.listed == 3
+    assert driver.opened.count(site.list_url) == 1
+
+
+def test_list_pages_stop_when_a_page_adds_nothing_new(db, setup_crawl):
+    from jobda.crawl.crawler import page_url
+
+    site, run, driver, config, cache, urls = setup_crawl
+    _with_page_param(db, site)
+    driver.pages[page_url(site.list_url, "Page", 2)] = driver.pages[site.list_url]
+    r = crawl_site(db, site, driver, CrawlPolicy(config, None), cache, run.id, max_pages=5)
+    assert r.listed == 3
+    assert page_url(site.list_url, "Page", 3) not in driver.opened

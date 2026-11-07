@@ -31,6 +31,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  scheduler:
+    # Daily collection on the always-on home PC: waits until 06:00 KST, then run-all (first list page).
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    command: ["uv", "run", "--extra", "ml", "jobda", "schedule", "--at", "06:00"]
+    restart: unless-stopped
+    shm_size: 1gb
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://jobda:jobda@db:5432/jobda
+      DATA_DIR: /app/data
+      TZ: Asia/Seoul
+    volumes:
+      - ./data:/app/data
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      db:
+        condition: service_healthy
   api:
     build:
       context: .

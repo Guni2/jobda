@@ -1,3 +1,4 @@
+import logging
 from functools import partial
 from pathlib import Path
 
@@ -37,11 +38,14 @@ def seed(fixtures: bool = False) -> None:
         typer.echo(f"Seeded {len(sites)} sites")
 
 
-def execute(steps: list[str], site: str) -> None:
+MAX_PAGES = typer.Option(1, "--max-pages", min=1, max=5, help="목록 페이지 수(기본 첫 페이지만)")
+
+
+def execute(steps: list[str], site: str, max_pages: int = 1) -> None:
     if site not in SITE_NAMES:
         raise typer.BadParameter("site must be saramin, jobkorea or all")
     previous = STEP_REGISTRY.get("crawl")
-    STEP_REGISTRY["crawl"] = partial(crawl_step, site_name=SITE_NAMES[site])
+    STEP_REGISTRY["crawl"] = partial(crawl_step, site_name=SITE_NAMES[site], max_pages=max_pages)
     try:
         with SessionLocal() as db:
             result = run_pipeline(db, steps, build_deps(get_settings()))
@@ -54,8 +58,8 @@ def execute(steps: list[str], site: str) -> None:
 
 
 @app.command()
-def crawl(site: str = "all") -> None:
-    execute(["crawl"], site)
+def crawl(site: str = "all", max_pages: int = MAX_PAGES) -> None:
+    execute(["crawl"], site, max_pages=max_pages)
 
 
 @app.command("pattern-test")
@@ -87,8 +91,21 @@ def pattern_test(
 
 
 @app.command("run-all")
-def run_all(site: str = "all") -> None:
-    execute(["crawl", "parse", "dedup", "refine", "index"], site)
+def run_all(site: str = "all", max_pages: int = MAX_PAGES) -> None:
+    execute(["crawl", "parse", "dedup", "refine", "index"], site, max_pages=max_pages)
+
+
+@app.command()
+def schedule(
+    at: str = typer.Option("06:00", "--at", help="매일 실행할 시각(한국 시간 HH:MM)"),
+    site: str = "all",
+    max_pages: int = MAX_PAGES,
+) -> None:
+    """매일 정해진 시각에 run-all을 실행한다. 실패한 날은 기록만 남기고 다음 날 다시 시도한다."""
+    from jobda.pipeline.schedule import run_daily
+
+    logging.basicConfig(level=logging.INFO)
+    run_daily(lambda: run_all(site, max_pages), at)
 
 
 @app.command()

@@ -1,6 +1,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,9 +32,20 @@ class ListPatternEmpty(Exception):
         super().__init__("List pattern returned no job links after waiting 10 seconds")
 
 
+def page_url(list_url: str, param: str, page: int) -> str:
+    """List URL for ``page``; page 1 keeps the registered URL so its cache entry is reused."""
+    if page == 1:
+        return list_url
+    parts = urlsplit(list_url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != param]
+    return urlunsplit(parts._replace(query=urlencode(query + [(param, str(page))], safe="%")))
+
+
 def crawl_site(
-    db: Session, site: Site, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache, run_id: int
+    db: Session, site: Site, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache, run_id: int,
+    max_pages: int = 1,
 ) -> CrawlResult:
+    """Crawl list pages 1..max_pages (only when the list pattern names a page parameter), then details."""
     result = CrawlResult()
     patterns = db.scalars(
         select(CrawlPattern).where(CrawlPattern.site_id == site.id, CrawlPattern.is_active.is_(True))
@@ -53,6 +65,24 @@ def crawl_site(
         raise ListPatternEmpty(result)
     unique = {extract_source_id(url, site.name): url for url in reversed(links)}
     urls = list(reversed(list(unique.items())))
+    param = listing.fields.get("page_param") or ""
+    for page in range(2, max_pages + 1) if param else ():
+        url_n = page_url(site.list_url, param, page)
+        try:
+            page_html = fetcher.html(url_n, listing.fields["job_link"])
+            more = extract_links(page_html, listing.fields["job_link"], url_n)
+        except RenderWaitFailed:
+            break
+        except RequestBudgetExceeded:
+            result.budget_exhausted = True
+            break
+        new = [(sid, u) for u in more if (sid := extract_source_id(u, site.name)) not in unique]
+        if not new:
+            break  # past the last page, or the site ignores the page parameter
+        for sid, u in new:
+            if sid not in unique:
+                unique[sid] = u
+                urls.append((sid, u))
     result.listed = len(urls)
     for source_id, url in urls:
         raw = db.scalar(

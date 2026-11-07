@@ -15,7 +15,9 @@ from jobda.refine.dedup import dedup_step
 from jobda.refine.refiner import refine_step
 
 
-def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None = None) -> StepResult:
+def crawl_step(
+    db: Session, run: PipelineRun, deps: Deps, site_name: str | None = None, max_pages: int = 1
+) -> StepResult:
     stmt = select(Site).where(Site.enabled.is_(True)).order_by(Site.id)
     if site_name:
         stmt = stmt.where(Site.name == site_name)
@@ -28,7 +30,7 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
         policy = make_policy(SiteConfig.from_model(site), cache, fixtures=fixture_mode)
         driver = deps.driver_factory()
         try:
-            crawled = crawl_site(db, site, driver, policy, cache, run.id)
+            crawled = crawl_site(db, site, driver, policy, cache, run.id, max_pages=max_pages)
             result.in_count += crawled.listed
             result.out_count += crawled.fetched
             result.failed_count += crawled.errors + int(crawled.blocked is not None)

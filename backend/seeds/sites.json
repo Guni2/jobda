@@ -40,7 +40,8 @@
         "page_type": "list",
         "sample_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
         "fields": {
-          "job_link": "//*[@id='dev-gi-list']//td[contains(concat(' ', normalize-space(@class), ' '), ' tplTit ')]//strong/a[contains(@href, '/Recruit/GI_Read/')]"
+          "job_link": "//*[@id='dev-gi-list']//td[contains(concat(' ', normalize-space(@class), ' '), ' tplTit ')]//strong/a[contains(@href, '/Recruit/GI_Read/')]",
+          "page_param": "Page"
         }
       },
       {
