@@ -9,7 +9,7 @@ export interface JobCard {
   id: number; company: string; title: string; location: string; career_label: string;
   employment_type: string | null; deadline: string | null; d_day: number | null;
   skills: string[]; matched_skills: string[]; reason: string; source_url: string;
-  body_status: "text" | "ocr" | "image_blocked" | "empty";
+  body_status: "text" | "ocr" | "image_blocked" | "empty" | "api";
 }
 export interface ChatResponse { answer: string; route: Route; slots: SlotsView; jobs: JobCard[]; chat_log_id: number }
 export interface PopularJob {
@@ -39,5 +39,5 @@ export interface SiteIn {
   name: string; base_domain: string; list_url: string; enabled: boolean; disabled_reason: string | null; request_delay_sec: number;
   max_requests_per_run: number; cache_ttl_hours: number;
 }
-export interface SiteView extends SiteIn { id: number; robots_checked_at: string | null; robots_allowed: boolean | null }
+export interface SiteView extends SiteIn { fetch_mode: "crawl" | "api"; id: number; robots_checked_at: string | null; robots_allowed: boolean | null }
 export interface PatternView { id: number; site_id: number; page_type: string; version: number; fields: Record<string, string>; sample_url: string; is_active: boolean }

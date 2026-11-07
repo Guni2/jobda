@@ -35,3 +35,9 @@ test.each(["image_blocked", "empty"] as const)("missing body %s shows notice and
   expect(screen.getByText("본문이 이미지로만 제공돼요 — 원문에서 확인해 주세요")).toBeInTheDocument();
   expect(screen.getByRole("link", {name:/원문 보기/})).toHaveAttribute("href",job.source_url);
 });
+
+test("API postings show Saramin attribution and original link", () => {
+  vi.spyOn(api, "postEvent").mockResolvedValue();
+  render(<JobCard job={{...job, body_status:"api", source_url:"https://www.saramin.co.kr/jobs/1"}}/>);
+  expect(screen.getByRole("link", {name:/사람인/})).toHaveAttribute("href", "https://www.saramin.co.kr/jobs/1");
+});
