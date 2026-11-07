@@ -3,10 +3,12 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from jobda.crawl.api_collect import api_collect
 from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import crawl_site
 from jobda.crawl.documents import make_policy
 from jobda.crawl.rules import CrawlBlocked, RequestBudgetExceeded, RobotsDisallowed, SiteConfig
+from jobda.crawl.saramin_api import SaraminApiError
 from jobda.db.models import PipelineRun, Site
 from jobda.index.indexer import index_step
 from jobda.parse.step import parse_step
@@ -24,6 +26,25 @@ def crawl_step(
     result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}, "duplicates": 0,
                                   "budget_exhausted": False})
     for site in db.scalars(stmt).all():
+        if site.fetch_mode == "api":
+            try:
+                assert deps.saramin_client_factory is not None
+                collected = api_collect(db, site, deps.saramin_client_factory(site), run.id, max_pages)
+                result.in_count += collected.listed
+                result.out_count += collected.fetched
+                result.failed_count += collected.errors
+                if collected.site_error:
+                    result.meta.setdefault("site_errors", {})[site.name] = collected.site_error
+                result.meta["listed"] += collected.listed
+                result.meta["duplicates"] += collected.duplicates
+                result.meta["by_site"][site.name] = collected.fetched
+                if collected.blocked:
+                    result.meta["blocked"][site.name] = collected.blocked
+                    result.status = "partial"
+            except SaraminApiError as exc:
+                result.failed_count += 1
+                result.meta.setdefault("site_errors", {})[site.name] = type(exc).__name__
+            continue
         fixture_mode = (deps.settings.data_dir / ".fixture-mode").exists()
         cache_root = "fixtures" if fixture_mode else "raw"
         cache = PageCache(deps.settings.data_dir / cache_root / str(site.id), site.cache_ttl_hours)

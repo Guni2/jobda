@@ -73,6 +73,8 @@ def pattern_test(
         model = db.scalar(select(Site).where(Site.name == SITE_NAMES[site], Site.enabled.is_(True)))
         if model is None:
             raise typer.BadParameter("활성 사이트가 없습니다. seed와 사이트 설정을 확인하세요.")
+        if model.fetch_mode == "api":
+            raise typer.BadParameter("API 사이트는 pattern-test 대상이 아닙니다.")
         fixtures = (settings.data_dir / ".fixture-mode").exists()
         cache = PageCache(settings.data_dir / ("fixtures" if fixtures else "raw") / str(model.id),
                           model.cache_ttl_hours)

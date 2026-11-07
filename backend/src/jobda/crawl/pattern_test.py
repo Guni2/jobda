@@ -48,6 +48,9 @@ def test_site_patterns(
     *, cache_only: bool = False,
 ) -> PatternTestResult:
     result = PatternTestResult()
+    if site.fetch_mode == "api":
+        result.error = "API sites do not use crawl patterns"
+        return result
     patterns = active_patterns(db, site)
     fetcher = DocumentFetcher(driver, policy, cache, cache_only=cache_only)
     try:

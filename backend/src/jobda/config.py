@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8")
 
+    saramin_api_key: SecretStr | None = None
+    saramin_api_base: str = "https://oapi.saramin.co.kr"
     database_url: str
     llm_provider: Literal["fake", "openai"] = "fake"
     openai_api_key: str | None = None

@@ -139,8 +139,9 @@ def apply_funnel(views: list[StepView], funnel: dict[str, tuple[int, int, int]])
             view.meta["funnel"] = True
             if n_out:
                 # A run that hit the request budget and was resumed is not a failure by itself.
-                view.status = "partial" if view.failed_count else "done"
-                view.meta["status"] = "partial" if view.failed_count else "success"
+                blocked = bool(view.meta.get("blocked"))
+                view.status = "partial" if view.failed_count or blocked else "done"
+                view.meta["status"] = "partial" if view.failed_count or blocked else "success"
             continue
         view.in_count, view.out_count, view.failed_count = n_in, n_out, n_failed
         if n_in and view.status == "waiting":

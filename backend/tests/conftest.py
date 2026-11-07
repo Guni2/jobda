@@ -20,6 +20,7 @@ _OFFLINE_ENV = {
     "OCR_ENGINE": "fake",
     "OPENAI_API_KEY": "",
     "JEV_API_KEY": "",
+    "SARAMIN_API_KEY": "",
 }
 _LIVE_SETTINGS = pytest.StashKey[tuple[object, dict[str, str | None]]]()
 

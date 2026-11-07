@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from jobda.crawl.xpath import apply_xpath
 from jobda.db.models import CrawlPattern, ParsedPosting, PipelineRun, RawPosting
 from jobda.parse.extractor import REQUIRED_FIELDS, extract_fields
+from jobda.parse.saramin import fields_from_api
 from jobda.pipeline.runner import Deps, StepResult
 
 BodyStatus = Literal["text", "ocr", "image_blocked", "empty"]
@@ -22,7 +23,7 @@ def classify_body(body: str, ocr_text: str, *, has_source_images: bool, has_save
 
 def parse_step(db: Session, run: PipelineRun, deps: Deps) -> StepResult:
     result = StepResult(0, 0, meta={"body_status":dict.fromkeys(
-        ("text", "ocr", "image_blocked", "empty"), 0)})
+        ("text", "ocr", "image_blocked", "empty", "api"), 0)})
     raws = db.scalars(select(RawPosting).where(RawPosting.status == "fetched")).all()
     for raw in raws:
         if raw.crawl_status != "ok":
@@ -30,6 +31,29 @@ def parse_step(db: Session, run: PipelineRun, deps: Deps) -> StepResult:
             continue
         result.in_count += 1
         try:
+            if raw.api_payload is not None:
+                fields = fields_from_api(raw.api_payload)
+                missing = [name for name in fields if not fields[name]]
+                required_missing = [name for name in REQUIRED_FIELDS if name in missing]
+                if required_missing:
+                    raw.status = "failed"
+                    raw.error = "missing: " + ", ".join(required_missing)
+                    result.failed_count += 1
+                    continue
+                parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
+                if parsed is None:
+                    parsed = ParsedPosting(raw_id=raw.id)
+                    db.add(parsed)
+                parsed.fields = fields
+                parsed.missing_fields = missing
+                parsed.text_from_ocr = ""
+                parsed.ocr_engine = "none"
+                parsed.ocr_confidence = None
+                parsed.meta = (parsed.meta or {}) | {"body_status": "api"}
+                result.meta["body_status"]["api"] += 1
+                raw.status, raw.error = "parsed", None
+                result.out_count += 1
+                continue
             pattern = db.scalar(
                 select(CrawlPattern).where(
                     CrawlPattern.site_id == raw.site_id,

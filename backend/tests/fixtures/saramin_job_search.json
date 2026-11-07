@@ -1,0 +1,126 @@
+{
+  "jobs": {
+    "count": 3,
+    "start": 0,
+    "total": 3,
+    "job": [
+      {
+        "id": "1",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1",
+        "active": "1",
+        "company": {
+          "detail": {
+            "name": "테스트 회사"
+          }
+        },
+        "position": {
+          "title": "Python 개발자",
+          "location": {
+            "name": "서울 > 관악구"
+          },
+          "job-code": {
+            "name": "백엔드"
+          },
+          "job-type": {
+            "name": "정규직"
+          },
+          "experience-level": {
+            "code": "1",
+            "name": "신입"
+          },
+          "required-education-level": {
+            "name": "학력무관"
+          }
+        },
+        "salary": {
+          "name": "회사내규"
+        },
+        "keyword": "Python,SQL",
+        "posting-timestamp": "0",
+        "expiration-timestamp": "86400",
+        "close-type": {
+          "code": "1",
+          "name": "마감일"
+        }
+      },
+      {
+        "id": "2",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=2",
+        "active": 0,
+        "company": {
+          "detail": {
+            "name": "테스트 회사"
+          }
+        },
+        "position": {
+          "title": "Python 개발자",
+          "location": {
+            "name": "서울 > 관악구"
+          },
+          "job-code": {
+            "name": "백엔드"
+          },
+          "job-type": {
+            "name": "정규직"
+          },
+          "experience-level": {
+            "code": "1",
+            "name": "신입"
+          },
+          "required-education-level": {
+            "name": "학력무관"
+          }
+        },
+        "salary": {
+          "name": "회사내규"
+        },
+        "keyword": "Python,SQL",
+        "posting-timestamp": "0",
+        "expiration-timestamp": "86400",
+        "close-type": {
+          "code": "1",
+          "name": "마감일"
+        }
+      },
+      {
+        "id": "3",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=3",
+        "active": "1",
+        "company": {
+          "detail": {
+            "name": "테스트 회사"
+          }
+        },
+        "position": {
+          "title": "Python 개발자",
+          "location": {
+            "name": "서울 > 관악구"
+          },
+          "job-code": {
+            "name": "백엔드"
+          },
+          "job-type": {
+            "name": "정규직"
+          },
+          "experience-level": {
+            "code": "1",
+            "name": "신입"
+          },
+          "required-education-level": {
+            "name": "학력무관"
+          }
+        },
+        "salary": {
+          "name": "회사내규"
+        },
+        "keyword": "Java,Spring",
+        "posting-timestamp": "0",
+        "expiration-timestamp": "86400",
+        "close-type": {
+          "code": "1",
+          "name": "마감일"
+        }
+      }
+    ]
+  }
+}

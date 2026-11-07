@@ -2,10 +2,12 @@
   {
     "name": "사람인",
     "base_domain": "www.saramin.co.kr",
-    "list_url": "https://www.saramin.co.kr/zf_user/search?searchword=%EA%B0%9C%EB%B0%9C%EC%9E%90",
-    "enabled": false,
-    "disabled_reason": "헤드리스 브라우저 접속 불가(ERR_EMPTY_RESPONSE). 우회하지 않음 — 2026-11-07",
-    "asset_domains": ["www.saraminimage.co.kr"],
+    "list_url": "https://oapi.saramin.co.kr/job-search?job_mid_cd=2",
+    "enabled": true,
+    "disabled_reason": null,
+    "asset_domains": [
+      "www.saraminimage.co.kr"
+    ],
     "patterns": [
       {
         "page_type": "list",
@@ -27,14 +29,19 @@
           "body_images": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]//img/@src"
         }
       }
-    ]
+    ],
+    "fetch_mode": "api"
   },
   {
     "name": "잡코리아",
     "base_domain": "www.jobkorea.co.kr",
     "list_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
     "enabled": true,
-    "asset_domains": ["file1.jobkorea.co.kr", "file2.jobkorea.co.kr", "jrsfile.jobkorea.co.kr"],
+    "asset_domains": [
+      "file1.jobkorea.co.kr",
+      "file2.jobkorea.co.kr",
+      "jrsfile.jobkorea.co.kr"
+    ],
     "patterns": [
       {
         "page_type": "list",

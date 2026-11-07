@@ -47,7 +47,7 @@ class JobCard(BaseModel):
     matched_skills: list[str]
     reason: str
     source_url: str
-    body_status: Literal["text", "ocr", "image_blocked", "empty"]
+    body_status: Literal["text", "ocr", "image_blocked", "empty", "api"]
 
 
 class ChatResponse(BaseModel):
@@ -218,7 +218,12 @@ class SiteIn(BaseModel):
                     or parsed.port is not None or parsed.username or "." not in host):
                 raise ValueError("이미지 도메인은 URL이 아닌 호스트 이름으로 입력하세요.")
         url = urlparse(self.list_url)
-        if url.scheme not in ("http", "https") or url.hostname != self.base_domain or url.username:
+        official_api = (
+            self.base_domain == "www.saramin.co.kr" and url.scheme == "https"
+            and url.netloc == "oapi.saramin.co.kr" and url.path == "/job-search"
+        )
+        if (url.scheme not in ("http", "https") or url.username
+                or (url.hostname != self.base_domain and not official_api)):
             raise ValueError("목록 URL은 등록된 도메인의 http(s) URL이어야 합니다.")
         return self
 
@@ -226,6 +231,7 @@ class SiteIn(BaseModel):
 class SiteView(SiteIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    fetch_mode: Literal["crawl", "api"] = "crawl"
     robots_checked_at: datetime | None
     robots_allowed: bool | None
 

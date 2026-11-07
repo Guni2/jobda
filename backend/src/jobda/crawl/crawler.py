@@ -186,6 +186,7 @@ def load_seed_sites(db: Session, path: Path) -> list[Site]:
             db.flush()
         site.name = item["name"]
         site.list_url = item["list_url"]
+        site.fetch_mode = item.get("fetch_mode", "crawl")
         site.enabled = item.get("enabled", True)
         site.disabled_reason = item.get("disabled_reason")
         site.asset_domains = item.get("asset_domains", [])

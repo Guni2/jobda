@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from jobda.config import Settings
 from jobda.crawl.browser import BrowserDriver, SeleniumDriver
-from jobda.db.models import PipelineRun, PipelineStepRun
+from jobda.crawl.saramin_api import JobSearchClient, SaraminApiClient
+from jobda.db.models import PipelineRun, PipelineStepRun, Site
 from jobda.index.embedder import make_embedder
 from jobda.llm.openai_client import make_llm
 from jobda.parse.ocr.base import OCREngine
@@ -36,6 +37,14 @@ class Deps:
     ocr: OCREngine
     llm: Any
     embedder: Any
+    saramin_client_factory: Callable[[Site], JobSearchClient] | None = None
+
+    def __post_init__(self) -> None:
+        if self.saramin_client_factory is None:
+            self.saramin_client_factory = lambda site: SaraminApiClient(
+                self.settings.saramin_api_key, self.settings.saramin_api_base,
+                request_delay_sec=site.request_delay_sec,
+            )
 
 
 def build_deps(settings: Settings) -> Deps:
