@@ -340,3 +340,48 @@ def test_crawl_step_reports_duplicates(db, setup_crawl, monkeypatch, tmp_path):
     assert steps.crawl_step(db, run, deps, site.name).out_count == 3
     result = steps.crawl_step(db, run, deps, site.name)
     assert (result.out_count, result.meta["duplicates"], result.skipped_count) == (0, 3, 0)
+
+
+def _with_page_click(db, site, template="//a[@data-page='{page}']"):
+    from jobda.db.models import CrawlPattern
+
+    listing = db.scalar(
+        select(CrawlPattern).where(
+            CrawlPattern.site_id == site.id,
+            CrawlPattern.page_type == "list",
+            CrawlPattern.is_active.is_(True),
+        )
+    )
+    listing.fields = {**listing.fields, "page_click": template}
+    db.flush()
+
+
+def test_click_pagination_reads_pages_the_browser_renders_by_script(db, setup_crawl):
+    site, run, driver, config, cache, urls = setup_crawl
+    _with_page_click(db, site)
+    root = Path("tests/fixtures/html")
+    list_html = (root / "saramin_list.html").read_text(encoding="utf-8")
+    # Page 1 shows a link to page 2; page 2 has no further page link.
+    driver.pages[site.list_url] = list_html + '<a data-page="2">2</a>'
+    driver.pages["list#2"] = list_html.replace("rec_idx=1", "rec_idx=4").replace("rec_idx=2", "rec_idx=5")
+    driver.clicks = {"//a[@data-page='2']": "list#2"}
+    for i in (4, 5):
+        driver.pages[f"https://{site.base_domain}/zf_user/jobs/relay/view?rec_idx={i}"] = (
+            root / "saramin_detail_1.html"
+        ).read_text(encoding="utf-8")
+    policy = CrawlPolicy(config, None)
+    r = crawl_site(db, site, driver, policy, cache, run.id, max_pages=3)
+    assert (r.listed, r.fetched, r.errors) == (5, 5, 0)
+    assert driver.clicked == ["//a[@data-page='2']"]
+    # page 1 open + one click for page 2 + 5 details + the shared body image (downloaded once);
+    # the missing page-3 link costs nothing
+    assert policy.requests_made == 1 + 1 + 5 + 1
+
+
+def test_click_pagination_opens_page_one_live_even_when_cached(db, setup_crawl):
+    site, run, driver, config, cache, urls = setup_crawl
+    _with_page_click(db, site)
+    cache.put(site.list_url, driver.pages[site.list_url])
+    driver.clicks = {}
+    crawl_site(db, site, driver, CrawlPolicy(config, None), cache, run.id, max_pages=2)
+    assert driver.opened[0] == site.list_url

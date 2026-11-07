@@ -20,6 +20,7 @@ class BrowserDriver(Protocol):
     def title(self) -> str: ...
     def current_url(self) -> str: ...
     def fetch_bytes(self, url: str) -> bytes: ...
+    def click(self, xpath: str) -> bool: ...
     def close(self) -> None: ...
 
 
@@ -29,6 +30,16 @@ class FakeDriver:
         self.files = files or {}
         self.opened: list[str] = []
         self._url = ""
+        self.clicks: dict[str, str] = {}  # xpath -> page key the click renders
+        self.clicked: list[str] = []
+
+    def click(self, xpath: str) -> bool:
+        self.clicked.append(xpath)
+        target = self.clicks.get(xpath)
+        if target is None:
+            return False
+        self._url = target
+        return True
 
     def open(self, url: str) -> None:
         self.opened.append(url)
@@ -102,6 +113,14 @@ class SeleniumDriver:
                 params = message["params"]
                 if params.get("type") == "Document" and params["response"]["status"] in (403, 429):
                     raise CrawlBlocked(f"document HTTP {int(params['response']['status'])}")
+
+    def click(self, xpath: str) -> bool:
+        """Click an in-page control (e.g. a pagination link handled by the site's own script)."""
+        found = self._driver.find_elements(By.XPATH, xpath)
+        if not found:
+            return False
+        self._driver.execute_script("arguments[0].click();", found[0])
+        return True
 
     def wait_for(self, xpath: str, timeout_sec: float) -> bool:
         try:

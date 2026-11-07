@@ -1,4 +1,5 @@
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -10,7 +11,7 @@ from jobda.crawl.browser import BrowserDriver
 from jobda.crawl.cache import PageCache
 from jobda.crawl.documents import DocumentFetcher, RenderWaitFailed
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, RequestBudgetExceeded, RobotsDisallowed
-from jobda.crawl.xpath import extract_links, extract_source_id
+from jobda.crawl.xpath import apply_xpath, extract_links, extract_source_id
 from jobda.db.models import CrawlPattern, RawPosting, Site
 
 
@@ -54,8 +55,19 @@ def crawl_site(
     listing = by_type["list"]
     detail = by_type["detail"]
     fetcher = DocumentFetcher(driver, policy, cache)
+    click_template = listing.fields.get("page_click") if max_pages > 1 else None
     try:
-        html = fetcher.html(site.list_url, listing.fields["job_link"])
+        if click_template:
+            # Script-driven pagination needs the live page in the browser, not the cached copy.
+            policy.before_request(site.list_url)
+            driver.open(site.list_url)
+            policy.validate_url(driver.current_url())
+            if not driver.wait_for(listing.fields["job_link"], 10):
+                raise RenderWaitFailed("render wait failed")
+            html = driver.page_source()
+            policy.check_page(html, driver.title())
+        else:
+            html = fetcher.html(site.list_url, listing.fields["job_link"])
     except RenderWaitFailed as exc:
         result.errors = 1
         raise ListPatternEmpty(result) from exc
@@ -65,7 +77,35 @@ def crawl_site(
         raise ListPatternEmpty(result)
     unique = {extract_source_id(url, site.name): url for url in reversed(links)}
     urls = list(reversed(list(unique.items())))
-    param = listing.fields.get("page_param") or ""
+    if click_template:
+        for page in range(2, max_pages + 1):
+            xpath = click_template.format(page=page)
+            if not apply_xpath(html, xpath):
+                break  # no link to this page: last page reached
+            try:
+                policy.before_request(site.list_url)  # the click fetches the next list page
+            except RequestBudgetExceeded:
+                result.budget_exhausted = True
+                break
+            if not driver.click(xpath):
+                break
+            previous = {sid for sid, _ in urls}
+            new: list[tuple[str, str]] = []
+            for _ in range(20):  # wait up to ~10 s for the script to swap the list
+                html = driver.page_source()
+                found = extract_links(html, listing.fields["job_link"], site.list_url)
+                new = [(sid, u) for u in found if (sid := extract_source_id(u, site.name)) not in previous]
+                if new:
+                    break
+                time.sleep(0.5)
+            policy.check_page(html, driver.title())
+            if not new:
+                break
+            for sid, u in new:
+                if sid not in unique:
+                    unique[sid] = u
+                    urls.append((sid, u))
+    param = "" if click_template else (listing.fields.get("page_param") or "")
     for page in range(2, max_pages + 1) if param else ():
         url_n = page_url(site.list_url, param, page)
         try:
