@@ -36,7 +36,8 @@ from jobda.pipeline.runner import build_deps, run_pipeline
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
 DB = Annotated[Session, Depends(get_db)]
-STEPS = ("crawl", "parse", "dedup", "refine", "index")
+# Duplicates are skipped at crawl time by detail URL (user decision 2026-11-07), so no dedup step.
+STEPS = ("crawl", "parse", "refine", "index")
 pipeline_lock = Lock()
 KST = ZoneInfo("Asia/Seoul")
 logger = logging.getLogger(__name__)
@@ -94,6 +95,55 @@ def step_views(rows: list[PipelineStepRun]) -> list[StepView]:
     return views
 
 
+_RANK = {"fetched": 0, "parsed": 1, "duplicate": 1, "refined": 2, "indexed": 3}
+_FAILED_AT = {"parse": 0, "refine": 1, "index": 2}
+
+
+def postings_funnel(db: Session, start: datetime, end: datetime) -> dict[str, tuple[int, int, int]]:
+    """(in, out, failed) per step for postings first collected in [start, end).
+
+    Each posting is counted once at the furthest step it reached, so re-processing older postings
+    never inflates the day: collected N -> parsed <= N -> refined -> stored.
+    """
+    rows = db.execute(
+        select(RawPosting.status, RawPosting.error).where(
+            RawPosting.fetched_at >= start, RawPosting.fetched_at < end, RawPosting.crawl_status == "ok"
+        )
+    ).all()
+    reached = [0, 0, 0, 0]  # collected, parsed, refined, indexed
+    failed = [0, 0, 0]  # at parse, refine, index
+    for status, error in rows:
+        if status == "failed":
+            at = _FAILED_AT.get((error or "").split(":")[0], 0)
+            failed[at] += 1
+            rank = at
+        else:
+            rank = _RANK.get(status, 0)
+        for i in range(rank + 1):
+            reached[i] += 1
+    return {
+        "crawl": (reached[0], reached[0], 0),
+        "parse": (reached[0], reached[1], failed[0]),
+        "refine": (reached[1], reached[2], failed[1]),
+        "index": (reached[2], reached[3], failed[2]),
+    }
+
+
+def apply_funnel(views: list[StepView], funnel: dict[str, tuple[int, int, int]]) -> list[StepView]:
+    for view in views:
+        n_in, n_out, n_failed = funnel[view.step]
+        if view.step == "crawl":
+            view.out_count = n_out  # listed/duplicates/failures stay as the crawl runs recorded them
+            continue
+        view.in_count, view.out_count, view.failed_count = n_in, n_out, n_failed
+        if n_in and view.status == "waiting":
+            view.status = "done"
+        if n_failed:
+            view.status = "partial"
+        view.meta["status"] = "partial" if view.status == "partial" else "success"
+    return views
+
+
 @router.get("/overview", response_model=Overview)
 def overview(db: DB, date: Date | None = None) -> Overview:
     day = date or datetime.now(KST).date()
@@ -107,7 +157,7 @@ def overview(db: DB, date: Date | None = None) -> Overview:
     )
     ids = [r.id for r in runs]
     rows = list(db.scalars(select(PipelineStepRun).where(PipelineStepRun.run_id.in_(ids))))
-    steps = step_views(rows)
+    steps = apply_funnel(step_views(rows), postings_funnel(db, start, end))
     counts = {s.step: s.out_count for s in steps}
     kpis = Kpis(
         collected=counts["crawl"],
@@ -201,7 +251,7 @@ def retry(raw_id: int, db: DB) -> dict[str, str]:
     if raw.crawl_status != "ok":
         raise HTTPException(409, "robots 또는 수집 오류는 사이트 설정 확인 후 다시 수집하세요.")
     step = failure_step(raw)
-    raw.status = {"parse": "fetched", "dedup": "parsed", "refine": "parsed", "index": "refined"}.get(
+    raw.status = {"parse": "fetched", "refine": "parsed", "index": "refined"}.get(
         step, "fetched"
     )
     raw.error = None

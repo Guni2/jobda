@@ -42,28 +42,6 @@ def test_first_page_crawl(db, setup_crawl):
     assert db.scalar(select(func.count()).select_from(RawPosting)) == 3
 
 
-def test_rerun_unchanged(db, setup_crawl):
-    execute(db, setup_crawl)
-    opened = len(setup_crawl[2].opened)
-    r = execute(db, setup_crawl)
-    assert (r.fetched, r.unchanged) == (0, 3)
-    assert len(setup_crawl[2].opened) == opened
-
-
-def test_changed_html_resets_status(db, setup_crawl):
-    execute(db, setup_crawl)
-    site, run, driver, config, cache, urls = setup_crawl
-    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
-    raw.status = "indexed"
-    db.flush()
-    for path in cache.root.iterdir():
-        path.unlink()
-    driver.pages[urls[0]] += "changed"
-    r = execute(db, setup_crawl)
-    assert r.fetched == 1
-    assert raw.status == "fetched"
-
-
 def test_list_not_rendered(db, setup_crawl):
     setup_crawl[2].pages[setup_crawl[0].list_url] = "<html><h1>loading</h1></html>"
     with pytest.raises(ListPatternEmpty):
@@ -121,18 +99,6 @@ def test_frame_body_saved_and_parsed(db, setup_crawl):
     parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
     assert parsed.fields["body"] == "실제 본문"
     assert parsed.fields["company"] == "회사1"
-
-
-def test_frame_alone_change_resets_status(db, setup_crawl):
-    frame_setup(db, setup_crawl)
-    execute(db, setup_crawl)
-    site, _, driver, _, cache, _ = setup_crawl
-    frame_url = f"https://{site.base_domain}/frame/1"
-    cache.put(frame_url, "<article>수정 본문</article>")
-    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
-    raw.status = "parsed"
-    assert execute(db, setup_crawl).fetched == 1
-    assert raw.status == "fetched"
 
 
 def test_frame_requests_share_delay_budget(db, setup_crawl):
@@ -203,22 +169,6 @@ def test_image_403_stops_site(db, setup_crawl, monkeypatch):
     assert setup_crawl[5][2] not in setup_crawl[2].opened
 
 
-def test_crawl_step_unchanged_is_not_skipped(db, setup_crawl, monkeypatch, tmp_path):
-    from jobda.config import Settings
-    from jobda.pipeline import steps
-    from jobda.pipeline.runner import Deps
-
-    site, run, driver, _, _, _ = setup_crawl
-    site.request_delay_sec = 0
-    monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
-    deps = Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None)
-    assert steps.crawl_step(db, run, deps, site.name).out_count == 3
-    result = steps.crawl_step(db, run, deps, site.name)
-    assert result.meta["unchanged"] == 3
-    assert result.skipped_count == 0
-    assert result.out_count == 0
-
-
 def test_partial_site_failure_keeps_saved_counts(db, setup_crawl, monkeypatch, tmp_path):
     import httpx
 
@@ -243,22 +193,6 @@ def test_partial_site_failure_keeps_saved_counts(db, setup_crawl, monkeypatch, t
     assert result.in_count == 3
     assert result.out_count == db.scalar(select(func.count()).select_from(RawPosting)) == 2
     assert result.failed_count == 1
-
-
-def test_newly_allowed_images_reparse_unchanged_html(db, setup_crawl):
-    from dataclasses import replace
-
-    site, run, driver, config, cache, urls = setup_crawl
-    for url in urls:
-        driver.pages[url] += '<div class="body"><img src="https://cdn.example.org/body.png"></div>'
-    driver.files["https://cdn.example.org/body.png"] = b"cdn image"
-    assert execute(db, setup_crawl).fetched == 3
-    site.asset_domains = ["cdn.example.org"]
-    policy = CrawlPolicy(replace(config, asset_domains=("cdn.example.org",)), None)
-    result = crawl_site(db, site, driver, policy, cache, run.id)
-    assert result.fetched == 3
-    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
-    assert len(raw.image_paths) == 1
 
 
 def test_budget_exhaustion_is_partial_run_and_step(db, setup_crawl, monkeypatch, tmp_path):
@@ -343,3 +277,66 @@ def test_list_pages_stop_when_a_page_adds_nothing_new(db, setup_crawl):
     r = crawl_site(db, site, driver, CrawlPolicy(config, None), cache, run.id, max_pages=5)
     assert r.listed == 3
     assert page_url(site.list_url, "Page", 3) not in driver.opened
+
+
+# Duplicate rule (user decision 2026-11-07): a detail page whose URL is already stored is skipped
+# at crawl time, without opening it again, even if the posting changed since.
+def test_rerun_skips_stored_detail_urls_without_opening_them(db, setup_crawl):
+    execute(db, setup_crawl)
+    opened = len(setup_crawl[2].opened)
+    r = execute(db, setup_crawl)
+    assert (r.fetched, r.duplicates) == (0, 3)
+    assert len(setup_crawl[2].opened) == opened
+
+
+def test_stored_url_is_skipped_even_when_content_changed(db, setup_crawl):
+    execute(db, setup_crawl)
+    site, run, driver, config, cache, urls = setup_crawl
+    for path in cache.root.iterdir():
+        path.unlink()
+    driver.pages[urls[0]] += "changed"
+    r = execute(db, setup_crawl)
+    assert (r.fetched, r.duplicates) == (0, 3)
+    assert urls[0] not in driver.opened[-3:]
+
+
+def test_redirect_to_a_stored_detail_page_is_a_duplicate(db, setup_crawl, monkeypatch):
+    site, run, driver, config, cache, urls = setup_crawl
+    execute(db, setup_crawl)
+    alias = f"https://{site.base_domain}/zf_user/jobs/relay/view?rec_idx=9"
+    driver.pages[site.list_url] = driver.pages[site.list_url].replace("rec_idx=1", "rec_idx=9")
+    for path in cache.root.iterdir():
+        path.unlink()
+    original = driver.open
+
+    def open_url(url):
+        original(urls[0] if url == alias else url)
+
+    monkeypatch.setattr(driver, "open", open_url)
+    r = execute(db, setup_crawl)
+    assert r.fetched == 0 and r.duplicates == 3
+    assert db.scalar(select(RawPosting).where(RawPosting.source_id == "9")) is None
+
+
+def test_previously_failed_posting_is_retried(db, setup_crawl):
+    execute(db, setup_crawl)
+    raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
+    raw.status, raw.crawl_status = "failed", "skipped_robots"
+    db.flush()
+    r = execute(db, setup_crawl)
+    assert (r.fetched, r.duplicates) == (1, 2)
+    assert raw.status == "fetched"
+
+
+def test_crawl_step_reports_duplicates(db, setup_crawl, monkeypatch, tmp_path):
+    from jobda.config import Settings
+    from jobda.pipeline import steps
+    from jobda.pipeline.runner import Deps
+
+    site, run, driver, _, _, _ = setup_crawl
+    site.request_delay_sec = 0
+    monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
+    deps = Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None)
+    assert steps.crawl_step(db, run, deps, site.name).out_count == 3
+    result = steps.crawl_step(db, run, deps, site.name)
+    assert (result.out_count, result.meta["duplicates"], result.skipped_count) == (0, 3, 0)

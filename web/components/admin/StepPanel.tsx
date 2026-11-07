@@ -22,7 +22,7 @@ export function StepPanel({step, date, onRetry}: {step: StepView; date: string; 
   }
   return <section className="admin-panel step-panel">
     <div className="panel-heading"><div><span className="panel-eyebrow">STEP DETAIL</span><h2>{STEP_LABELS[step.step]}</h2></div><span className={`state-label ${step.status}`}>{step.status === "waiting" ? "대기" : step.status === "partial" ? "일부 실패" : "완료"}</span></div>
-    <div className="step-metrics">{[["입력", step.in_count], ["출력", step.out_count], ["실패", step.failed_count], ["건너뜀", step.skipped_count], ...(step.step === "crawl" ? [["변경 없음", Number(step.meta.unchanged ?? 0)]] : [])].map(([name, n]) => <div key={name}><span>{name}</span><strong>{n}</strong></div>)}</div>
+    <div className="step-metrics">{[["입력", step.in_count], ["출력", step.out_count], ["실패", step.failed_count], ["건너뜀", step.skipped_count], ...(step.step === "crawl" ? [["중복 스킵", Number(step.meta.duplicates ?? step.meta.unchanged ?? 0)]] : [])].map(([name, n]) => <div key={name}><span>{name}</span><strong>{n}</strong></div>)}</div>
     <div className="step-extra"><span>처리 시간 <b>{(step.duration_ms/1000).toFixed(2)}초</b></span>{step.cost_usd !== null && <span>LLM 비용 <b>$ {step.cost_usd.toFixed(4)}</b></span>}</div>
     {Object.keys(step.meta).length > 0 && <details className="step-meta"><summary>단계 메타데이터</summary><pre>{JSON.stringify(step.meta, null, 2)}</pre></details>}
     <div className="failure-heading"><h3>실패 건</h3><span>{failures.length}건</span></div>

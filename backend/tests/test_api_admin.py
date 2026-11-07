@@ -1,4 +1,3 @@
-
 import pytest
 from sqlalchemy import select
 
@@ -13,9 +12,13 @@ def test_auth(client):
 
 
 def test_disabled_reason_roundtrip_and_overview(client):
-    data = dict(name="사람인", base_domain="www.saramin.co.kr",
-                list_url="https://www.saramin.co.kr/list", enabled=False,
-                disabled_reason="헤드리스 접속 불가")
+    data = dict(
+        name="사람인",
+        base_domain="www.saramin.co.kr",
+        list_url="https://www.saramin.co.kr/list",
+        enabled=False,
+        disabled_reason="헤드리스 접속 불가",
+    )
     created = client.post("/api/admin/sites", headers=HEADERS, json=data).json()
     assert created["disabled_reason"] == data["disabled_reason"]
     overview = client.get("/api/admin/overview", headers=HEADERS).json()
@@ -25,22 +28,48 @@ def test_disabled_reason_roundtrip_and_overview(client):
     updated = client.put(f"/api/admin/sites/{created['id']}", headers=HEADERS, json=data).json()
     assert updated["disabled_reason"] == "검토 완료"
     data["disabled_reason"] = None
-    assert client.put(f"/api/admin/sites/{created['id']}", headers=HEADERS,
-                      json=data).json()["disabled_reason"] is None
+    assert (
+        client.put(f"/api/admin/sites/{created['id']}", headers=HEADERS, json=data).json()["disabled_reason"]
+        is None
+    )
 
 
 def test_empty_overview(client):
     response = client.get("/api/admin/overview?date=2000-01-01", headers=HEADERS)
     assert response.status_code == 200
     body = response.json()
-    assert set(s["step"] for s in body["steps"]) == {"crawl", "parse", "dedup", "refine", "index"}
+    assert set(s["step"] for s in body["steps"]) == {"crawl", "parse", "refine", "index"}
     assert all(s["status"] == "waiting" for s in body["steps"])
     assert all(v == 0 for v in body["kpis"].values())
     assert len(body["daily"]) == 7
 
 
-def test_overview_counts(client, db):
-    run = PipelineRun(status="partial")
+def test_overview_funnel_follows_todays_postings_not_reprocessing(client, db):
+    from datetime import UTC, datetime, timedelta
+
+    site = Site(name="잡코리아", base_domain="www.jobkorea.co.kr", list_url="https://www.jobkorea.co.kr/x")
+    db.add(site)
+    db.flush()
+
+    def raw(i, status, error=None, days_ago=0):
+        r = RawPosting(
+            site_id=site.id, source_id=str(i), url=f"u{i}", raw_hash="h", status=status, error=error
+        )
+        if days_ago:
+            r.fetched_at = datetime.now(UTC) - timedelta(days=days_ago)
+        return r
+
+    db.add_all(
+        [
+            raw(1, "indexed"),
+            raw(2, "indexed"),
+            raw(3, "refined"),
+            raw(4, "failed", "refine: LLMError"),
+            raw(5, "failed", "parse: ValueError"),
+            raw(6, "indexed", days_ago=2),
+        ]
+    )
+    run = PipelineRun(status="success")
     db.add(run)
     db.flush()
     db.add_all(
@@ -48,22 +77,35 @@ def test_overview_counts(client, db):
             PipelineStepRun(
                 run_id=run.id,
                 step="crawl",
-                in_count=5,
-                out_count=4,
-                failed_count=1,
-                meta={"by_site": {"사람인": 4}},
+                in_count=9,
+                out_count=5,
+                meta={"by_site": {"잡코리아": 5}, "duplicates": 4},
             ),
-            PipelineStepRun(run_id=run.id, step="refine", in_count=4, out_count=3, failed_count=1),
-            PipelineStepRun(run_id=run.id, step="index", in_count=3, out_count=3),
+            # Re-processing old postings must not inflate the funnel.
+            PipelineStepRun(run_id=run.id, step="index", in_count=40, out_count=40),
         ]
     )
     db.flush()
     body = client.get("/api/admin/overview", headers=HEADERS).json()
-    assert body["kpis"]["collected"] == 4
+    steps = {s["step"]: s for s in body["steps"]}
+    assert list(steps) == ["crawl", "parse", "refine", "index"]
+    assert (steps["crawl"]["out_count"], steps["crawl"]["meta"]["duplicates"]) == (5, 4)
+    assert (steps["parse"]["in_count"], steps["parse"]["out_count"], steps["parse"]["failed_count"]) == (
+        5,
+        4,
+        1,
+    )
+    assert (steps["refine"]["in_count"], steps["refine"]["out_count"], steps["refine"]["failed_count"]) == (
+        4,
+        3,
+        1,
+    )
+    assert (steps["index"]["in_count"], steps["index"]["out_count"]) == (3, 2)
+    assert body["kpis"]["collected"] == 5
     assert body["kpis"]["refined"] == 3
-    assert body["kpis"]["stored"] == 3
+    assert body["kpis"]["stored"] == 2
     assert body["kpis"]["failed"] == 2
-    assert body["by_site"] == {"사람인": 4}
+    assert body["by_site"] == {"잡코리아": 5}
     assert client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).status_code == 200
 
 
@@ -133,23 +175,45 @@ def test_router_stats_period_counts_and_latency(client, db):
     from datetime import UTC, datetime, timedelta
 
     from jobda.db.models import ChatLog
-    for name, latency, days in [("jev",100,0),("jev→llm",300,0),("jev→llm",500,0),
-                                ("llm",200,0),("jev",900,40)]:
-        db.add(ChatLog(session_id="s", user_message="q", route="faq",route_confidence=.9,
-                       router_name=name, slots={},retrieved_job_ids=[],answer_job_ids=[],answer="a",
-                       latency_ms={"route":latency,"total":latency+1000}, cost_usd=0,
-                       created_at=datetime.now(UTC)-timedelta(days=days)))
+
+    for name, latency, days in [
+        ("jev", 100, 0),
+        ("jev→llm", 300, 0),
+        ("jev→llm", 500, 0),
+        ("llm", 200, 0),
+        ("jev", 900, 40),
+    ]:
+        db.add(
+            ChatLog(
+                session_id="s",
+                user_message="q",
+                route="faq",
+                route_confidence=0.9,
+                router_name=name,
+                slots={},
+                retrieved_job_ids=[],
+                answer_job_ids=[],
+                answer="a",
+                latency_ms={"route": latency, "total": latency + 1000},
+                cost_usd=0,
+                created_at=datetime.now(UTC) - timedelta(days=days),
+            )
+        )
     db.flush()
     body = client.get("/api/admin/reactions?days=7", headers=HEADERS).json()
-    stats = {r["router_name"]:r for r in body["routers"]}
-    assert stats["jev→llm"] == {"router_name":"jev→llm","count":2,"avg_latency_ms":400.}
+    stats = {r["router_name"]: r for r in body["routers"]}
+    assert stats["jev→llm"] == {"router_name": "jev→llm", "count": 2, "avg_latency_ms": 400.0}
     assert stats["jev"]["count"] == 1
-    assert body["router_fallback_rate"] == pytest.approx(2/3)
+    assert body["router_fallback_rate"] == pytest.approx(2 / 3)
 
 
 def test_asset_domains_roundtrip(client):
-    data = dict(name="s", base_domain="example.org", list_url="https://example.org/jobs",
-                asset_domains=["cdn.example.org"])
+    data = dict(
+        name="s",
+        base_domain="example.org",
+        list_url="https://example.org/jobs",
+        asset_domains=["cdn.example.org"],
+    )
     response = client.post("/api/admin/sites", headers=HEADERS, json=data)
     assert response.status_code == 200
     assert response.json()["asset_domains"] == ["cdn.example.org"]
@@ -159,10 +223,16 @@ def test_asset_domains_roundtrip(client):
 
 
 def test_asset_domains_reject_urls(client):
-    response = client.post("/api/admin/sites", headers=HEADERS, json={
-        "name": "s", "base_domain": "example.org", "list_url": "https://example.org/jobs",
-        "asset_domains": ["https://evil.org/path"],
-    })
+    response = client.post(
+        "/api/admin/sites",
+        headers=HEADERS,
+        json={
+            "name": "s",
+            "base_domain": "example.org",
+            "list_url": "https://example.org/jobs",
+            "asset_domains": ["https://evil.org/path"],
+        },
+    )
     assert response.status_code == 422
 
 
@@ -170,23 +240,26 @@ def test_crawl_unchanged_aggregation_and_pass_rate(client, db):
     run = PipelineRun()
     db.add(run)
     db.flush()
-    db.add_all([
-        PipelineStepRun(run_id=run.id, step="crawl", in_count=10, out_count=4, skipped_count=1,
-                        meta={"unchanged": 5}),
-        PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"unchanged": 3}),
-    ])
+    db.add_all(
+        [
+            PipelineStepRun(
+                run_id=run.id, step="crawl", in_count=10, out_count=4, skipped_count=1, meta={"duplicates": 5}
+            ),
+            PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"duplicates": 3}),
+        ]
+    )
     db.flush()
     data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
-    assert data["meta"]["unchanged"] == 8
+    assert data["meta"]["duplicates"] == 8
     assert data["skipped_count"] == 1
-    assert data["pass_rate"] == .8
+    assert data["pass_rate"] == 0.8
 
 
 def test_crawl_all_unchanged_pass_rate(client, db):
     run = PipelineRun()
     db.add(run)
     db.flush()
-    db.add(PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"unchanged": 3}))
+    db.add(PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=0, meta={"duplicates": 3}))
     db.flush()
     data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
     assert data["pass_rate"] == 1
@@ -196,12 +269,24 @@ def test_budget_partial_survives_daily_aggregation(client, db):
     run = PipelineRun()
     db.add(run)
     db.flush()
-    db.add_all([
-        PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=1,
-                        meta={"budget_exhausted": True, "status": "partial"}),
-        PipelineStepRun(run_id=run.id, step="crawl", in_count=1, out_count=1,
-                        meta={"budget_exhausted": False, "status": "success"}),
-    ])
+    db.add_all(
+        [
+            PipelineStepRun(
+                run_id=run.id,
+                step="crawl",
+                in_count=3,
+                out_count=1,
+                meta={"budget_exhausted": True, "status": "partial"},
+            ),
+            PipelineStepRun(
+                run_id=run.id,
+                step="crawl",
+                in_count=1,
+                out_count=1,
+                meta={"budget_exhausted": False, "status": "success"},
+            ),
+        ]
+    )
     db.flush()
     data = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][0]
     assert data["status"] == "partial"
@@ -213,11 +298,11 @@ def test_body_status_counts_are_summed(client, db):
     run = PipelineRun()
     db.add(run)
     db.flush()
-    for counts in ({"text":2, "ocr":1, "image_blocked":1}, {"text":3, "empty":1}):
-        db.add(PipelineStepRun(run_id=run.id, step="parse", meta={"body_status":counts}))
+    for counts in ({"text": 2, "ocr": 1, "image_blocked": 1}, {"text": 3, "empty": 1}):
+        db.add(PipelineStepRun(run_id=run.id, step="parse", meta={"body_status": counts}))
     db.flush()
     step = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][1]
-    assert step["meta"]["body_status"] == {"text":5, "ocr":1, "image_blocked":1, "empty":1}
+    assert step["meta"]["body_status"] == {"text": 5, "ocr": 1, "image_blocked": 1, "empty": 1}
 
 
 @pytest.mark.parametrize("legacy_exhausted", [False, True])
@@ -228,9 +313,12 @@ def test_legacy_and_boolean_budget_metadata_mix(client, db, legacy_exhausted, ne
     db.add(run)
     db.flush()
     metas = [
-        {"budget_exhausted":{"legacy":legacy_exhausted}},
-        {"budget_exhausted":new_exhausted, "budget_exhausted_by_site":{"new":new_exhausted},
-         "status":"partial" if new_exhausted else "success"},
+        {"budget_exhausted": {"legacy": legacy_exhausted}},
+        {
+            "budget_exhausted": new_exhausted,
+            "budget_exhausted_by_site": {"new": new_exhausted},
+            "status": "partial" if new_exhausted else "success",
+        },
     ]
     if not legacy_first:
         metas.reverse()
@@ -240,6 +328,6 @@ def test_legacy_and_boolean_budget_metadata_mix(client, db, legacy_exhausted, ne
     data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
     exhausted = legacy_exhausted or new_exhausted
     assert data["meta"]["budget_exhausted"] is exhausted
-    assert data["meta"]["budget_exhausted_by_site"] == {"legacy":legacy_exhausted,"new":new_exhausted}
+    assert data["meta"]["budget_exhausted_by_site"] == {"legacy": legacy_exhausted, "new": new_exhausted}
     assert data["status"] == ("partial" if exhausted else "done")
     assert data["meta"]["status"] == ("partial" if exhausted else "success")

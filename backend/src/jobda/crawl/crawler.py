@@ -18,7 +18,7 @@ from jobda.db.models import CrawlPattern, RawPosting, Site
 class CrawlResult:
     listed: int = 0
     fetched: int = 0
-    unchanged: int = 0
+    duplicates: int = 0
     skipped_robots: int = 0
     skipped_images: int = 0
     budget_exhausted: bool = False
@@ -88,19 +88,24 @@ def crawl_site(
         raw = db.scalar(
             select(RawPosting).where(RawPosting.site_id == site.id, RawPosting.source_id == source_id)
         )
+        if raw is not None and raw.status != "failed":
+            # Already collected detail URL: skip without opening it again (no request spent).
+            result.duplicates += 1
+            continue
         try:
             doc = fetcher.detail(url, detail.fields)
+            landed = extract_source_id(doc.page_url, site.name) if doc.page_url else source_id
+            if landed != source_id and db.scalar(select(RawPosting.id).where(
+                    RawPosting.site_id == site.id, RawPosting.source_id == landed,
+                    RawPosting.status != "failed")) is not None:
+                result.duplicates += 1  # the link redirected to a detail page we already have
+                continue
             result.skipped_images += doc.skipped_images
-            raw_hash = doc.raw_hash
             image_paths = [Path(path).as_posix() for path in doc.image_paths]
             if raw is None:
-                raw = RawPosting(site_id=site.id, source_id=source_id, url=url, raw_hash=raw_hash)
+                raw = RawPosting(site_id=site.id, source_id=source_id, url=url, raw_hash=doc.raw_hash)
                 db.add(raw)
-            elif (raw.raw_hash == raw_hash and raw.pattern_version == detail.version
-                  and [Path(path).as_posix() for path in raw.image_paths] == image_paths):
-                result.unchanged += 1
-                continue
-            raw.raw_hash = raw_hash
+            raw.raw_hash = doc.raw_hash
             raw.html_path = cache._path(url, ".html").as_posix()
             raw.frame_html_path = cache._path(doc.frame_url, ".html").as_posix() if doc.frame_url else None
             raw.image_paths = image_paths

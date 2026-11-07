@@ -92,7 +92,7 @@ def pattern_test(
 
 @app.command("run-all")
 def run_all(site: str = "all", max_pages: int = MAX_PAGES) -> None:
-    execute(["crawl", "parse", "dedup", "refine", "index"], site, max_pages=max_pages)
+    execute(["crawl", "parse", "refine", "index"], site, max_pages=max_pages)
 
 
 @app.command()

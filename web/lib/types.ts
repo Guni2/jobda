@@ -18,7 +18,7 @@ export interface PopularJob {
 export type EventType = "impression" | "click_source" | "feedback_up" | "feedback_down" | "save" | "unsave";
 export interface EventIn { session_id: string; type: EventType; job_id: number; chat_log_id?: number | null }
 export interface Kpis { collected: number; refined: number; stored: number; failed: number; searchable: number; total_jobs: number }
-export type Step = "crawl" | "parse" | "dedup" | "refine" | "index";
+export type Step = "crawl" | "parse" | "refine" | "index";
 export interface StepView {
   step: Step; in_count: number; out_count: number; failed_count: number; skipped_count: number;
   duration_ms: number; cost_usd: number | null; status: "done" | "partial" | "waiting"; meta: Record<string, unknown>;

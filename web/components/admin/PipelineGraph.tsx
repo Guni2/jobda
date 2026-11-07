@@ -3,7 +3,7 @@ import { Fragment, useSyncExternalStore } from "react";
 import type { Overview, Step, StepView } from "@/lib/types";
 import { Icon } from "@/components/user/Icon";
 
-export const STEP_LABELS: Record<Step, string> = {crawl: "상세 수집", parse: "파싱·OCR", dedup: "중복 판별", refine: "LLM 정제", index: "임베딩·적재"};
+export const STEP_LABELS: Record<Step, string> = {crawl: "상세 수집", parse: "파싱·OCR", refine: "LLM 정제", index: "임베딩·적재"};
 const subscribe = (listener: () => void) => {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
   query.addEventListener("change", listener);
@@ -14,14 +14,13 @@ function metaLine(s: StepView) {
     const counts = s.meta.body_status as Record<string, number>;
     return `텍스트 ${counts.text ?? 0} · OCR ${counts.ocr ?? 0} · 이미지 차단 ${counts.image_blocked ?? 0} · 빈 본문 ${counts.empty ?? 0}`;
   }
-  if (s.step === "crawl" && s.status !== "waiting") return `변경 없음 ${s.meta.unchanged ?? 0} · 실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
-  if (s.step === "dedup") return `중복 제외 ${s.skipped_count}건`;
+  if (s.step === "crawl" && s.status !== "waiting") return `중복 스킵 ${s.meta.duplicates ?? s.meta.unchanged ?? 0} · 실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
   if (s.step === "index") return `청크 ${s.meta.chunks ?? 0}개`;
   if (s.step === "refine") return s.cost_usd === null ? "실행 대기" : `비용 $${s.cost_usd.toFixed(4)}`;
   return s.status === "waiting" ? "실행 대기" : `실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
 }
 function passRate(s: StepView) {
-  const denominator = s.in_count - (s.step === "crawl" ? Number(s.meta.unchanged ?? 0) : 0);
+  const denominator = s.in_count - (s.step === "crawl" ? Number(s.meta.duplicates ?? 0) + Number(s.meta.unchanged ?? 0) : 0);
   return denominator > 0 ? s.out_count/denominator*100 : s.step === "crawl" ? 100 : 0;
 }
 export function PipelineGraph({overview, selected, onSelect}: {overview: Overview; selected: Step; onSelect: (step: Step) => void}) {

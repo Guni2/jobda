@@ -7,7 +7,7 @@ import type { Overview, Step } from "@/lib/types";
 export const overview: Overview = {
   date: "2026-11-06", kpis: {collected: 10, refined: 8, stored: 8, failed: 2, searchable: 8, total_jobs: 8},
   by_site: {"사람인": 10}, daily: [], last_run: null,
-  steps: (["crawl", "parse", "dedup", "refine", "index"] as Step[]).map(step => ({
+  steps: (["crawl", "parse", "refine", "index"] as Step[]).map(step => ({
     step, in_count: 10, out_count: 8, failed_count: 2, skipped_count: 0, duration_ms: 100,
     cost_usd: null, status: step === "refine" ? "partial" : "done", meta: {},
   })),
@@ -20,7 +20,7 @@ test("six nodes, partial status, select refine", async () => {
   const select = vi.fn();
   const user = userEvent.setup();
   render(<PipelineGraph overview={overview} selected="crawl" onSelect={select}/>);
-  expect(screen.getAllByTestId("pipeline-node")).toHaveLength(6);
+  expect(screen.getAllByTestId("pipeline-node")).toHaveLength(5);
   expect(screen.getByRole("button", {name:/LLM 정제/}).querySelector(".state-dot")).toHaveClass("partial");
   await user.click(screen.getByRole("button", {name:/LLM 정제/}));
   expect(select).toHaveBeenCalledWith("refine");
@@ -59,14 +59,14 @@ test("parse node displays body status counts", () => {
   expect(node).toHaveTextContent("빈 본문 0");
 });
 
-test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("unchanged is separate from skipped and pass-rate denominator", (input, output, unchanged, rate) => {
+test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("duplicates are separate from skipped and pass-rate denominator", (input, output, duplicates, rate) => {
   media(false);
   const data = {...overview, steps: overview.steps.map(s => s.step === "crawl" ? {
-    ...s, in_count:input, out_count:output, skipped_count:1, meta:{unchanged},
+    ...s, in_count:input, out_count:output, skipped_count:1, meta:{duplicates},
   } : s)};
   render(<PipelineGraph overview={data} selected="crawl" onSelect={() => {}}/>);
   const node = screen.getByRole("button", {name:/상세 수집/});
-  expect(node).toHaveTextContent(`변경 없음 ${unchanged}`);
+  expect(node).toHaveTextContent(`중복 스킵 ${duplicates}`);
   expect(node).toHaveTextContent("건너뜀 1");
   expect(node).toHaveTextContent(rate);
 });

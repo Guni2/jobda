@@ -36,6 +36,7 @@ class DetailDocument:
     html: str
     frame_html: str | None = None
     frame_url: str | None = None
+    page_url: str = ""
     image_paths: list[str] = field(default_factory=list)
     skipped_images: int = 0
 
@@ -50,15 +51,18 @@ class DocumentFetcher:
     ):
         self.driver, self.policy, self.cache = driver, policy, cache
         self.cache_only = cache_only
+        self.last_url = ""
 
     def html(self, url: str, wait_for: str | None = None) -> str:
         self.policy.validate_url(url)
         text = (self.cache._path(url, ".html").read_text(encoding="utf-8")
                 if self.cache_only else self.cache.get(url))
+        self.last_url = url
         if text is None:
             self.policy.before_request(url)
             self.driver.open(url)
-            self.policy.validate_url(self.driver.current_url())
+            self.last_url = self.driver.current_url()
+            self.policy.validate_url(self.last_url)
             self.policy.check_page(self.driver.page_source(), self.driver.title())
             if wait_for and not self.driver.wait_for(wait_for, 10):
                 self.policy.check_page(self.driver.page_source(), self.driver.title())
@@ -75,6 +79,7 @@ class DocumentFetcher:
     def detail(self, url: str, fields: dict[str, str], *, images: bool = True) -> DetailDocument:
         wait = fields.get("wait_for") or fields.get("body_frame") or fields.get("body")
         doc = DetailDocument(self.html(url, wait))
+        doc.page_url = self.last_url  # the URL the browser actually landed on (after redirects)
         if fields.get("body_frame"):
             matches = lxml_html.fromstring(doc.html).xpath(fields["body_frame"])
             if isinstance(matches, list) and matches:
