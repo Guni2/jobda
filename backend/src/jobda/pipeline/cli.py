@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from jobda.chat.faq import load_faq
 from jobda.config import get_settings
-from jobda.crawl.browser import SeleniumDriver
+from jobda.crawl.browser import FakeDriver, SeleniumDriver
 from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import load_seed_sites
 from jobda.crawl.documents import make_policy
@@ -59,7 +59,9 @@ def crawl(site: str = "all") -> None:
 
 
 @app.command("pattern-test")
-def pattern_test(site: str = typer.Option(..., "--site"), save: bool = False) -> None:
+def pattern_test(
+    site: str = typer.Option(..., "--site"), save: bool = False, cache_only: bool = False
+) -> None:
     if site not in ("saramin", "jobkorea"):
         raise typer.BadParameter("site must be saramin or jobkorea")
     settings = get_settings()
@@ -71,9 +73,9 @@ def pattern_test(site: str = typer.Option(..., "--site"), save: bool = False) ->
         cache = PageCache(settings.data_dir / ("fixtures" if fixtures else "raw") / str(model.id),
                           model.cache_ttl_hours)
         policy = make_policy(SiteConfig.from_model(model), cache, fixtures=fixtures)
-        driver = fixture_driver() if fixtures else SeleniumDriver()
+        driver = FakeDriver({}) if cache_only else fixture_driver() if fixtures else SeleniumDriver()
         try:
-            result = test_site_patterns(db, model, driver, policy, cache)
+            result = test_site_patterns(db, model, driver, policy, cache, cache_only=cache_only)
             typer.echo(format_result(result))
             if save:
                 active_patterns(db, model)["detail"].last_test = result.summary()

@@ -87,3 +87,17 @@ def test_cli_only_save_persists_summary(db, tmp_path, monkeypatch):
     assert saved.exit_code == 0, saved.output
     assert detail.last_test["total"] == 3
     assert db.scalar(select(func.count()).select_from(RawPosting)) == 0
+
+
+def test_cache_only_uses_expired_pages_and_never_opens_browser(db, crawl_fixture):
+    from jobda.crawl.pattern_test import test_site_patterns as check
+    site, _, driver, config, cache, _ = crawl_fixture
+    for url, html in driver.pages.items():
+        cache.put(url, html)
+    cache.now = lambda: 10**12
+    driver.open = lambda *a: pytest.fail("cache-only must not request pages")
+    result = check(db, site, driver, CrawlPolicy(config, None), cache, cache_only=True)
+    assert result.tested == 3
+    cache._path(site.list_url, ".html").unlink()
+    result = check(db, site, driver, CrawlPolicy(config, None), cache, cache_only=True)
+    assert result.error == "FileNotFoundError"

@@ -45,12 +45,16 @@ class DetailDocument:
 
 
 class DocumentFetcher:
-    def __init__(self, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache):
+    def __init__(
+        self, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache, *, cache_only: bool = False
+    ):
         self.driver, self.policy, self.cache = driver, policy, cache
+        self.cache_only = cache_only
 
     def html(self, url: str, wait_for: str | None = None) -> str:
         self.policy.validate_url(url)
-        text = self.cache.get(url)
+        text = (self.cache._path(url, ".html").read_text(encoding="utf-8")
+                if self.cache_only else self.cache.get(url))
         if text is None:
             self.policy.before_request(url)
             self.driver.open(url)

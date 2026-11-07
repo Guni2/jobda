@@ -44,11 +44,12 @@ def active_patterns(db: Session, site: Site) -> dict[str, CrawlPattern]:
 
 
 def test_site_patterns(
-    db: Session, site: Site, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache
+    db: Session, site: Site, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache,
+    *, cache_only: bool = False,
 ) -> PatternTestResult:
     result = PatternTestResult()
     patterns = active_patterns(db, site)
-    fetcher = DocumentFetcher(driver, policy, cache)
+    fetcher = DocumentFetcher(driver, policy, cache, cache_only=cache_only)
     try:
         listing = fetcher.html(site.list_url, patterns["list"].fields["job_link"])
         urls = extract_links(listing, patterns["list"].fields["job_link"], site.list_url)

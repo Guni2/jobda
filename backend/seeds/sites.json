@@ -49,6 +49,7 @@
         "fields": {
           "company": "(//h2[normalize-space(.)!=''])[1]",
           "title": "(//h1[normalize-space(.)!=''])[1]",
+          "location": "//span[normalize-space(.)='근무지역']/parent::div/following-sibling::div[1]/span[1]",
           "posted_at": "//*[@id='application-section']//span[normalize-space(.)='시작일']/parent::div/following-sibling::div[1]/span",
           "deadline": "//*[@id='application-section']//span[normalize-space(.)='마감일']/parent::div/following-sibling::div[1]/span",
           "body_frame": "//*[@id='details-section']//iframe[contains(@src, '/Recruit/GI_Read_Comt_Ifrm')]",
