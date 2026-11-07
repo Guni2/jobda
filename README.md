@@ -32,7 +32,7 @@ npm run dev
 
 `seed --fixtures`는 별도 합성 시드와 저장된 HTML을 선택하고 `data/.fixture-mode`로 후속 CLI·관리자 실행에서도 Fake 브라우저를 유지합니다. 이 모드의 실행은 실사이트를 요청하지 않습니다. 캐시도 실제 수집용 `data/raw/`와 분리됩니다.
 
-`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **잡코리아만 활성이고 사람인은 헤드리스 접속 불가 사유와 함께 비활성입니다.** XPath·이미지 호스트 설정은 보존합니다. 기본 3초 간격·사이트별 실행당 100요청 한도를 유지합니다. 워커는 `manual` 프로필이므로 `docker compose up -d`는 DB·API만 시작하고, 수집은 명시적인 `docker compose run --rm worker ...`에서 실행합니다.
+`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **잡코리아는 크롤링, 사람인은 공식 API 수집(본문 없음, 메타데이터 기반)으로 활성화됩니다.** `SARAMIN_API_KEY`가 없으면 사람인만 `ApiKeyMissing`으로 기록하고 다른 사이트는 계속 수집합니다. XPath·이미지 호스트 설정은 보존합니다. 기본 3초 간격·사이트별 실행당 100요청 한도를 유지합니다. 워커는 `manual` 프로필이므로 `docker compose up -d`는 DB·API만 시작하고, 수집은 명시적인 `docker compose run --rm worker ...`에서 실행합니다.
 
 ```powershell
 cd backend
@@ -114,7 +114,7 @@ docker compose run --rm -e OCR_ENGINE=easyocr worker uv run --extra ml pytest te
 
 2026-11-06에 두 robots.txt의 `User-agent: *` 기준으로 공개 검색 목록·상세 경로가 허용됨을 확인했습니다. 로그인·계정 경로 및 별도 AI 봇 차단 규칙도 있으므로 허용을 사이트 전체 또는 다른 UA에 일반화하지 않습니다. 403/429·캡차·차단 우회는 구현하지 않았습니다.
 
-- 사람인: `ERR_ABORTED`/`ERR_EMPTY_RESPONSE`로 정상 DOM을 받지 못해 2026-11-07 비활성화했습니다. 패턴과 이미지 호스트는 보존하며 접속 실패를 우회하지 않습니다.
+- 사람인: 2026-11-07 사용자 결정으로 공식 채용 API를 사용합니다. 본문 대신 직무·근무지·경력·급여·키워드를 합성해 기존 정제·색인 단계에 전달하며 `body_status=api`로 구분합니다. 상세 페이지는 요청하지 않습니다. 기존 패턴과 이미지 호스트는 보존하며 robots/pattern-test 대상에서 제외합니다. 원문 링크와 사람인 출처를 표시합니다. TODO(verify-docs): 출처 표기와 저장 제한은 공식 제공자에게 확인해야 합니다. 키 발급 후 실제 `--max-pages 3` QA는 Claude가 별도로 수행합니다.
 - 잡코리아: 실제 첫 페이지 23건의 회사·제목·접수기간 100%, 본문 텍스트 73.91%, 이미지 XPath 91.30%. iframe 문서에 본문 XPath를 적용합니다. 이미지형 본문 6건 때문에 텍스트 90% 기준은 미달입니다. `file1`·`file2.jobkorea.co.kr`의 robots `Disallow: /`를 지켜 이미지를 건너뜁니다.
 - 실제 수집 raw 23건·parsed 23건·duplicate 0건. 기존 합성 데이터와 별도 집계했습니다. EasyOCR 실행 및 실데이터 Fake refine/index를 확인했으며 실제 OpenAI 정제는 실행하지 않았습니다. 캐시 robots는 요청 예산·간격을 소비하지 않고, 예산 소진은 partial로 기록합니다. 자동 font/media는 차단하며 script/style/xhr/fetch는 렌더링에 사용하고 명시적 수집 예산에서 제외합니다.
 - 두 사이트의 `posted_at` XPath는 현재 화면의 **접수 시작일**입니다. 게시 등록일과 같은 의미인지 검토가 필요합니다.
