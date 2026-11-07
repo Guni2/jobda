@@ -20,7 +20,10 @@ def apply_filters(stmt: Select[Any], f: SearchFilters) -> Select[Any]:
     if f.sido:
         stmt = stmt.where(Job.location_sido == f.sido)
     if f.sigungu:
-        stmt = stmt.where(Job.location_sigungu == f.sigungu)
+        # A parent city ("성남시") also matches its districts ("성남시 분당구").
+        stmt = stmt.where(
+            or_(Job.location_sigungu == f.sigungu, Job.location_sigungu.like(f.sigungu + " %"))
+        )
     if f.career_years is not None:
         if f.career_years == 0:
             stmt = stmt.where(Job.career_type.in_(("신입", "무관")))

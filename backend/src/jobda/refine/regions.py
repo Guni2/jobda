@@ -27,10 +27,61 @@ _ENGLISH_REGION = re.compile(
 )
 
 
+# Bare-name stems that are also common words; they only count with a sido or full suffix.
+_STEM_STOPWORDS = {"화성", "예산", "부여", "동해", "영광", "고령", "의성", "성주", "진주", "광산"}
+# Particles that may follow a bare place name ("성남에서", "구로쪽"); 이/가 are left out so
+# "고양이" never reads as 고양시.
+_BARE_END = r"(?=$|[^가-힣]|에서|에|쪽|지역|근처|권|은|는|의|으로|로|도|만)"
+
+
+def _bare_names(regions: list[dict[str, str]]) -> dict[str, set[tuple[str, str]]]:
+    """Map bare sigungu spellings ("성남", "성남시", "분당구") to (sido, sigungu) targets."""
+    names: dict[str, set[tuple[str, str]]] = {}
+    sido_short = set(SIDO_NAMES.values())
+    full = {(r["sido"], r["sigungu"]) for r in regions if r["sigungu"]}
+
+    def add(name: str, target: tuple[str, str]) -> None:
+        names.setdefault(name, set()).add(target)
+        stem = name[:-1]
+        if name[-1] in "시군구" and len(stem) >= 2 and stem not in sido_short and stem not in _STEM_STOPWORDS:
+            names.setdefault(stem, set()).add(target)
+
+    for sido, sigungu in full:
+        parts = sigungu.split()
+        if len(parts) == 1:
+            add(sigungu, (sido, sigungu))
+        else:
+            parent = parts[0]
+            if (sido, parent) in full:
+                add(parent, (sido, parent))
+            add(parts[-1], (sido, sigungu))
+    return names
+
+
 class RegionNormalizer:
     def __init__(self, regions: list[dict[str, str]], aliases: list[dict[str, str]]) -> None:
         self.regions = sorted(regions, key=lambda r: len(r["sigungu"]), reverse=True)
         self.aliases = sorted(aliases, key=lambda r: len(r["alias"]), reverse=True)
+        self.bare = sorted(_bare_names(regions).items(), key=lambda kv: len(kv[0]), reverse=True)
+
+    def _find_sido(self, text: str) -> str | None:
+        for sido in SIDO_NAMES.values():
+            if re.search(r"(?<![가-힣])" + sido + r"(?![가-힣])", text):
+                return sido
+        return None
+
+    def _bare(self, text: str) -> tuple[str | None, str | None] | None:
+        sido = self._find_sido(text)
+        for name, targets in self.bare:
+            if not re.search(r"(?<![가-힣])" + re.escape(name) + _BARE_END, text):
+                continue
+            narrowed = {t for t in targets if sido is None or t[0] == sido}
+            if len(narrowed) == 1:
+                return next(iter(narrowed))
+            if sido is not None:
+                return sido, None
+            return None, None  # same name in several sido: do not guess
+        return None
 
     @classmethod
     def from_csv(cls, regions: Path, aliases: Path) -> "RegionNormalizer":
@@ -52,7 +103,8 @@ class RegionNormalizer:
                 re.escape(row["sido"]) + r"\s+" + re.escape(row["sigungu"]) + r"(?![가-힣])", text
             ):
                 return row["sido"], row["sigungu"]
-        for sido in SIDO_NAMES.values():
-            if re.search(r"(?<![가-힣])" + sido + r"(?![가-힣])", text):
-                return sido, None
-        return None, None
+        bare = self._bare(text)
+        if bare is not None:
+            return bare
+        sido = self._find_sido(text)
+        return (sido, None) if sido else (None, None)

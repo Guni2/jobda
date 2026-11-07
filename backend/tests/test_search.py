@@ -82,3 +82,13 @@ def test_keyword_overlap_and_unique_chunk_hits(db, add_job):
 def test_rrf_order():
     a, b = [Hit(1, 0.9), Hit(2, 0.8)], [Hit(2, 3), Hit(3, 2)]
     assert [h.job_id for h in rrf_merge([a, b])] == [2, 1, 3]
+
+
+def test_parent_city_filter_includes_child_districts(db, add_job):
+    today = date(2026, 11, 6)
+    city = add_job(location_sido="경기", location_sigungu="성남시")
+    child = add_job(location_sido="경기", location_sigungu="성남시 분당구")
+    add_job(location_sido="경기", location_sigungu="수원시 영통구")
+    add_job(location_sido="경기", location_sigungu="성남시분당구")
+    stmt = apply_filters(select(Job), SearchFilters(sido="경기", sigungu="성남시", today=today))
+    assert set(db.scalars(stmt).all()) == {city, child}
