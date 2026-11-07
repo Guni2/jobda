@@ -23,6 +23,7 @@ from jobda.api.schemas import (
     PatternIn,
     PatternView,
     Reactions,
+    RouterStats,
     RunView,
     SiteIn,
     SiteView,
@@ -264,11 +265,18 @@ def reactions(db: DB, days: Annotated[int, Query(ge=1, le=30)] = 7) -> Reactions
             select(ChatLog.route, func.count()).where(ChatLog.created_at >= start).group_by(ChatLog.route)
         ).all()
     )
+    router_times: dict[str, list[int]] = defaultdict(list)
+    for log in db.scalars(select(ChatLog).where(ChatLog.created_at >= start)):
+        router_times[log.router_name].append(log.latency_ms.get("route", 0))
+    attempted = len(router_times.get("jev", [])) + len(router_times.get("jev→llm", []))
     return Reactions(
         top_recommended=sorted(recommended, key=lambda j: (-j.count, j.id))[:10],
         top_clicked=sorted(clicked, key=lambda j: (-j.count, j.id))[:10],
         feedback=Feedback(up=up, down=down),
         routes=routes,
+        routers=[RouterStats(router_name=name, count=len(times), avg_latency_ms=sum(times)/len(times))
+                 for name, times in sorted(router_times.items())],
+        router_fallback_rate=len(router_times.get("jev→llm", []))/attempted if attempted else 0,
     )
 
 

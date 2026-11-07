@@ -6,7 +6,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from jobda.chat.budget import BudgetGuard
-from jobda.chat.router import LLMRouter
+from jobda.chat.router import make_router
 from jobda.chat.service import ChatService
 from jobda.config import get_settings
 from jobda.db.session import SessionLocal
@@ -30,7 +30,7 @@ def get_chat_service(db: Annotated[Session, Depends(get_db)]) -> ChatService:
     llm = make_llm(s)
     return ChatService(
         db,
-        LLMRouter(llm),
+        make_router(s, llm),
         llm,
         make_embedder(s),
         RegionNormalizer.from_csv(s.data_dir / "ref/regions.csv", s.data_dir / "ref/region_aliases.csv"),

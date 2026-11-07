@@ -1,3 +1,44 @@
+# 2026-11-07 J~K
+
+브랜치 `feat/jobda-slice1`. 최신 실행 기록이며 아래 F~I/A~E는 과거 기록이다.
+
+## J: Jev 라우터
+
+- 커밋: `feat(chat): jev router with llm fallback` (해시는 후속 K 기록에 기재).
+- `chat/router/` 패키지로 분리하고 기존 import를 export로 유지했다. 기본 Jev, confidence <0.7·오류·타임아웃이면 LLM fallback. 키 없음은 시작 경고·LLM 직행이며 LLM 1차에는 fallback이 없다.
+- 실제 결정 경로 `jev`, `jev→llm`, `llm`을 ChatLog에 기록한다. RouteDecision이 라우터 비용을 전달하고 서비스의 조건 추출·답변 비용에 한 번만 합산한다. 낮은 신뢰도와 응답 검증 실패에서도 확인된 Jev usage 비용을 보존한다.
+- 관리자 반응 API/화면: 기간 내 라우터별 처리 건수·평균 라우팅 지연(ms), fallback/(Jev 성공+fallback) 비율. LLM 직행은 분모에서 제외한다.
+
+### 공식 문서 확인 (2026-11-07)
+
+| 항목 | 결과·근거 |
+| --- | --- |
+| endpoint·인증 | 확인됨: `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer <token>`, JSON. [공식 API](https://docs.typesafe.ai/api/system-one) |
+| 요청·응답 | 확인됨: model/state/questions, `type=choice`, `criteria` 옵션명→설명 맵. answers의 질문 ID 아래 choice/confidence/probabilities, usage.input_tokens/output_tokens. [Choice](https://docs.typesafe.ai/primitives/choice) |
+| 모델·가격 | 확인됨: `jev-1.14.0`, 입력 $0.042/Mtok·출력 무료. config 단가로 반영. [모델](https://docs.typesafe.ai/models) |
+| 오류 | 확인됨: 400/401/413/415/422/429/529 및 JSON 오류 본문. 429/529 backoff 권고. [오류 문서](https://docs.typesafe.ai/api/errors) |
+| Python SDK | 확인됨: `typesafe-sdk`, TypeSafeClient/AsyncTypeSafeClient, SDK 기본 환경명 TYPESAFE_API_KEY. [공식 SDK](https://docs.typesafe.ai/sdk/python) |
+| TODO(verify-docs) | 핵심 wire 사양·단가의 미확인 항목 없음. 실제 계정의 모델 접근 권한·청구 대조는 live/실행 결과와 별도로 확인 필요 |
+
+### J 검증
+
+실패 먼저: 새 백엔드 24실패(미구현 package/config/API 필드), 프론트 1실패(통계 표시 없음) 확인 후 구현했다. 최종 `uv run pytest`: **169 passed, 4 deselected**, `ruff check .` 통과, `mypy src` **55 files** 통과. `npx vitest run` **18 passed**, ESLint·Next production build 통과. DB URL은 지정 jobda_test를 사용했다. 실제 호출 테스트 하나를 live 마커로 추가했고 기본 제외했다.
+
+첫 전체 검증은 로컬 .env의 bge-m3를 읽어 호스트 ML 미설치로 10실패했다. .env를 바꾸지 않고 테스트 프로세스에 `LLM_PROVIDER=fake EMBEDDER=fake OCR_ENGINE=fake ROUTER=llm`을 지정해 네트워크·키 없이 통과했다. 이후 테스트 헬퍼가 ROUTER 프로세스 설정의 영향을 받던 2실패도 테스트 내부 router 기본값을 명시해 해결했다. 별도 읽기 전용 리뷰에서 수정 필요 지적 없음.
+
+### 판단: 무엇을 왜
+
+1. 사용자 지정 checkout/브랜치에서 계속한다. 추가 설계 승인·별도 worktree로 중단하지 않았다. 실행 계획은 `2026-11-07-jobda-jk.md`에 남긴다.
+2. 공식 SDK가 있지만 이미 설치된 httpx로 어댑터를 작성했다. 채팅 지연을 제한하려고 10초 timeout의 단일 시도 후 LLM fallback하며 SDK 재시도 의존성을 추가하지 않았다. 오류 본문·키·질문은 로그에 출력하지 않는다.
+3. 모델 alias의 추후 단가 변경을 피하려고 문서에 확인된 버전 `jev-1.14.0`을 기본으로 고정했다.
+4. .env에 누락된 ROUTER=jev만 추가했다. JEV_API_KEY는 기존 항목이 있어 변경하지 않았고 값은 읽어 출력하거나 보고하지 않았다. LLM_PROVIDER=openai·EMBEDDER=bge-m3는 유지한다.
+
+## K: 진행 기록
+
+공개 직무별 목록과 robots 확인 후 테스트·실수집 결과를 이곳에 추가한다. 기존 잡코리아 23 indexed 및 duplicate 3건은 보존한다.
+
+---
+
 # 잡다 slice1 마무리 — 2026-11-07 F~I
 
 브랜치: `feat/jobda-slice1`. 이 섹션이 최신 상태이며 아래 A~E 및 Task 1~21은 과거 기록이다.

@@ -1,24 +1,10 @@
 import json
-from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from jobda.chat.router.base import Route, RouteDecision
 from jobda.llm.base import LLMClient
-
-Route = Literal["recommend", "faq", "smalltalk", "out_of_scope"]
-
-
-@dataclass
-class RouteDecision:
-    route: Route
-    confidence: float
-    router_name: str
-    latency_ms: int
-
-
-class Router(Protocol):
-    def route(self, message: str, history: list[dict[str, Any]]) -> RouteDecision: ...
 
 
 class RouteOut(BaseModel):
@@ -38,4 +24,5 @@ class LLMRouter:
             json.dumps({"message": message, "history": history}, ensure_ascii=False),
             RouteOut,
         )
-        return RouteDecision(result.value.route, result.value.confidence, "llm", result.latency_ms)
+        return RouteDecision(result.value.route, result.value.confidence, "llm", result.latency_ms,
+                             result.cost_usd)

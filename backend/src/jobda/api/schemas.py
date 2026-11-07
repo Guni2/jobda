@@ -181,11 +181,19 @@ class Feedback(BaseModel):
     down: int
 
 
+class RouterStats(BaseModel):
+    router_name: str
+    count: int
+    avg_latency_ms: float
+
+
 class Reactions(BaseModel):
     top_recommended: list[JobCount]
     top_clicked: list[JobClick]
     feedback: Feedback
     routes: dict[str, int]
+    routers: list[RouterStats] = Field(default_factory=list)
+    router_fallback_rate: float = 0
 
 
 class SiteIn(BaseModel):

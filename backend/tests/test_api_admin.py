@@ -125,6 +125,26 @@ def test_reactions_empty(client):
     assert body["top_recommended"] == []
     assert body["feedback"]["up"] == 0
     assert body["routes"] == {}
+    assert body["routers"] == []
+    assert body["router_fallback_rate"] == 0
+
+
+def test_router_stats_period_counts_and_latency(client, db):
+    from datetime import UTC, datetime, timedelta
+
+    from jobda.db.models import ChatLog
+    for name, latency, days in [("jev",100,0),("jev→llm",300,0),("jev→llm",500,0),
+                                ("llm",200,0),("jev",900,40)]:
+        db.add(ChatLog(session_id="s", user_message="q", route="faq",route_confidence=.9,
+                       router_name=name, slots={},retrieved_job_ids=[],answer_job_ids=[],answer="a",
+                       latency_ms={"route":latency,"total":latency+1000}, cost_usd=0,
+                       created_at=datetime.now(UTC)-timedelta(days=days)))
+    db.flush()
+    body = client.get("/api/admin/reactions?days=7", headers=HEADERS).json()
+    stats = {r["router_name"]:r for r in body["routers"]}
+    assert stats["jev→llm"] == {"router_name":"jev→llm","count":2,"avg_latency_ms":400.}
+    assert stats["jev"]["count"] == 1
+    assert body["router_fallback_rate"] == pytest.approx(2/3)
 
 
 def test_asset_domains_roundtrip(client):

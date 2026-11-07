@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from jobda.chat.budget import BudgetGuard
 from jobda.chat.faq import search_faq
 from jobda.chat.guard import filter_answer_ids
-from jobda.chat.router import LLMRouter, Route, Router
+from jobda.chat.router import Route, Router
 from jobda.chat.slots import Slots, extract_slots
 from jobda.db.models import ChatLog, Job
 from jobda.index.embedder import Embedder
@@ -66,7 +66,7 @@ class ChatService:
     ):
         self.db, self.embedder, self.regions, self.budget = db, embedder, regions, budget
         self.llm = _TrackedClient(llm)
-        self.router = LLMRouter(self.llm) if isinstance(router, LLMRouter) else router
+        self.router = router
 
     def handle(
         self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None
@@ -163,7 +163,7 @@ class ChatService:
             answer_job_ids=[c.job.id for c in cards],
             answer=answer,
             latency_ms=times,
-            cost_usd=self.llm.cost,
+            cost_usd=self.llm.cost + decision.cost_usd,
         )
         self.db.add(log)
         self.db.flush()

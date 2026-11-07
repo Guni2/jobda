@@ -3,11 +3,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from jobda.api.admin import router as admin
 from jobda.api.public import router as public
+from jobda.chat.router import warn_missing_jev_key
 from jobda.config import get_settings
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    warn_missing_jev_key(settings)
     app = FastAPI(title="잡다")
     app.add_middleware(
         CORSMiddleware,

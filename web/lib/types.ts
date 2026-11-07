@@ -31,7 +31,8 @@ export interface Failure { raw_id: number; site: string; source_id: string; step
 export interface JobCount { id: number; company: string; title: string; count: number }
 export interface JobClick extends JobCount { ctr: number }
 export interface Feedback { up: number; down: number }
-export interface Reactions { top_recommended: JobCount[]; top_clicked: JobClick[]; feedback: Feedback; routes: Record<string, number> }
+export interface Reactions { top_recommended: JobCount[]; top_clicked: JobClick[]; feedback: Feedback; routes: Record<string, number>;
+  routers?: {router_name:string;count:number;avg_latency_ms:number}[]; router_fallback_rate?:number }
 export interface SiteIn {
   asset_domains: string[];
   name: string; base_domain: string; list_url: string; enabled: boolean; disabled_reason: string | null; request_delay_sec: number;

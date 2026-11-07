@@ -123,3 +123,19 @@ docker compose run --rm -e OCR_ENGINE=easyocr worker uv run --extra ml pytest te
 - 비용 가드는 저장된 일일 비용을 기준으로 답변 생성을 제한합니다. 라우팅·조건 추출과 동시 요청까지 포함한 엄격한 비용 예약은 이번 구현에 포함하지 않습니다.
 
 완료 커밋, Task별 검증, 판단·TODO·robots 결과는 [실행 보고서](docs/superpowers/plans/2026-11-06-jobda-slice1-execution-report.md)에 있습니다.
+# Jev 의도 라우터
+
+TypeSafe [콘솔](https://console.typesafe.ai)에서 키를 발급받아 로컬 `.env`의
+`JEV_API_KEY=`에 입력한다. 키는 커밋하거나 실행 로그에 출력하지 않는다.
+기본 `ROUTER=jev`이며 키가 비어 있으면 시작 경고 후 LLM 라우터로 동작한다.
+`ROUTER=llm`으로 LLM만 선택할 수 있다. Jev의 confidence가
+`ROUTER_CONFIDENCE_THRESHOLD=0.7` 미만이거나 호출이 실패하면 LLM으로 전환한다.
+변경 후 `docker compose up -d --build api`로 환경을 다시 적용한다.
+
+[공식 API](https://docs.typesafe.ai/api/system-one)의 Choice를 httpx로 호출한다.
+모델은 `JEV_MODEL=jev-1.14.0`, 기본 URL은 `https://api.typesafe.ai/v1`이다.
+[공식 가격](https://docs.typesafe.ai/models)은 입력 $0.042/백만 토큰·출력 무료이며
+`JEV_PRICE_IN_PER_MTOK`로 바꿀 수 있다. 비용은 LLM 비용과 함께 chat_logs에 합산된다.
+관리자 반응 화면은 라우터별 처리 건수·라우팅 평균 지연과 Jev 시도 중 fallback 비율을 표시한다.
+실제 호출 테스트는 `uv run pytest -m live tests/test_jev_router.py`로만 실행하며 기본 테스트에서는 제외한다.
+
