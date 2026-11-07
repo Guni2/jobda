@@ -114,8 +114,11 @@ button { color: inherit; }
 .chat-composer>p { text-align: center; font-size: 9px; color: #77746c; margin: 10px 0 0; }
 .loading-message { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; margin: 0 36px; }
 .loading-dot { height: 6px; width: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.loading-message { font-size: 13px; }
+.loading-spinner { flex: none; height: 16px; width: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } .loading-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } .loading-dot, .loading-spinner { animation: none; } }
 @media (max-width: 767px) {
   .sidebar { transform: translateX(-100%); transition: transform .2s; width: 254px; }
   .sidebar.is-open { transform: translateX(0); }

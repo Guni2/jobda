@@ -17,7 +17,7 @@ def service(db, location):
             return schema(job_category="백엔드", location=location, career_years=None,
                           skills=["Java"], employment_type=None)
         facts = json.loads(user)["jobs"]
-        assert "사용자가 요청한 조건과 공고 값이 다르거나 비어 있으면" in system
+        assert "사용자 조건과 다른 점이 있으면" in system
         for job in facts:
             assert {"location_sido", "location_sigungu", "career_type", "career_min",
                     "career_max", "deadline", "employment_type"} <= job.keys()

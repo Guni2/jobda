@@ -78,9 +78,9 @@ def test_answer_request_contains_posting_facts_and_missing_data_rules(db, add_jo
     assert facts["career_type"] == ("신입" if known else None)
     assert facts["deadline"] == ("2099-12-31" if known else None)
     assert facts["body_status"] == ("text" if known else "image_blocked")
-    assert "공고 데이터에 없는 지역·경력·마감 등 조건은 말하지" in system["content"]
-    assert "공고에 지역 정보가 없어요" in system["content"]
-    assert "사용자 조건은 공고의 사실이 아닙니다" in system["content"]
+    assert "공고 데이터에 없는 지역·경력·마감·업무는 말하지" in system["content"]
+    assert "지역 미기재" in system["content"]
+    assert "사용자 조건과 다른 점이 있으면" in system["content"]
     assert "reasons" in system["content"]
     assert [c.job.id for c in result.cards] == [job.id]
 

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -31,6 +32,39 @@ class AnswerOut(BaseModel):
     answer_text: str
     job_ids: list[int]
     reasons: list[ReasonOut]
+
+
+ANSWER_PROMPT = (
+    "당신은 채용공고 추천 서비스 '잡다'의 상담원입니다. 제공된 공고만 근거로 추천하세요. "
+    "[선택 기준] 사용자가 말한 기술은 OR 조건입니다. 기술 중 하나라도 맞거나 직무가 관련되면 "
+    "추천에 포함하세요. 모든 기술을 동시에 요구하지 마세요. job_ids와 reasons에는 제공된 ID만 쓰세요. "
+    "[사실] 공고 데이터에 없는 지역·경력·마감·업무는 말하지 마세요. 값이 비어 있으면 추정하지 말고 "
+    "'지역 미기재'처럼 짧게 밝히세요. 사용자 조건과 다른 점이 있으면 솔직하게 말하세요. "
+    "body_status가 image_blocked나 empty면 본문은 원문에서 확인해야 한다고 알려주세요. "
+    "[answer_text] 사용자를 '사용자님'이라 부르지 말고 친근한 존댓말로 2~3문장. "
+    "몇 건을 찾았는지와 전체적인 특징만 요약하고, 공고별 세부 정보는 카드에 따로 보이니 반복하지 마세요. "
+    "마크다운(별표, 목록, 번호, 제목)을 쓰지 말고 한국어로만 쓰세요. "
+    "마지막 문장은 다음 대화를 이끄는 제안 질문 하나로 끝내세요. requested_conditions와 찾은 공고를 보고 "
+    "이번 대화에 맞게 직접 만드세요. 사용자가 이미 말한 조건(지역·경력·기술·직무)을 다시 묻지 말고, "
+    "아직 말하지 않은 조건으로 좁히거나 인접한 지역·기술·직무로 넓히는 제안을 하세요. "
+    "형식은 '~도 찾아드릴까요?' 또는 '~로 좁혀 볼까요?'처럼 상담원이 제안하는 말투입니다. "
+    "[reasons] 공고마다 한 문장으로, 사용자 조건과 맞는 점"
+    "(예: 'Python을 쓰는 서울 구로구 경력직 공고예요')을 말하세요. 마크다운 금지."
+)
+
+_MD = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
+_LIST = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*", re.MULTILINE)
+
+
+def clean_answer(text: str) -> str:
+    """Flatten LLM markdown into the plain sentences the chat bubble renders."""
+    text = _LIST.sub("", _MD.sub("", text))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _matched_skills(job: Job, wanted: list[str]) -> list[str]:
+    lowered = {w.casefold() for w in wanted}
+    return [s for s in (job.required_skills or []) if s.casefold() in lowered]
 
 
 class SmalltalkOut(BaseModel):
@@ -113,18 +147,7 @@ class ChatService:
                 else:
                     t = time.monotonic()
                     out = self.llm.structured(
-                        "제공된 공고만 근거로 추천하세요. 없는 공고·사실을 만들지 마세요. "
-                        "job_ids와 reasons는 제공된 ID만 사용하세요. "
-                        "answer_text와 reasons 모두 "
-                        "공고 데이터에 없는 지역·경력·마감 등 조건은 말하지 마세요. "
-                        "사용자 조건은 공고의 사실이 아닙니다. 사용자 조건과 맞는지 확인 안 되는 항목은 "
-                        "명확히 구분하세요. 사용자가 요청한 조건과 공고 값이 다르거나 비어 있으면 "
-                        "그 사실을 말하세요. "
-                        "'공고에 지역 정보가 없어요'처럼 그대로 밝히세요. 지역이 null이면 '지역 미기재'이며 "
-                        "지역 조건을 충족한다고 말하지 마세요. "
-                        "경력·마감이 null이어도 신입 가능·상시 채용으로 "
-                        "추정하지 마세요. body_status가 image_blocked 또는 empty이면 본문 정보가 부족함을 "
-                        "밝히고 확인되지 않은 업무나 자격을 만들지 마세요.",
+                        ANSWER_PROMPT,
                         json.dumps(
                             {
                                 "message": message,
@@ -152,8 +175,12 @@ class ChatService:
                         ),
                         AnswerOut,
                     ).value
-                    answer = out.answer_text
-                    selected = filter_answer_ids(out.job_ids, [j.id for j in jobs])[:5]
+                    answer = clean_answer(out.answer_text)
+                    chosen = set(filter_answer_ids(out.job_ids, [j.id for j in jobs]))
+                    # Skills are OR conditions: a job sharing any requested skill keeps its card
+                    # even when the LLM read the request as "all skills required".
+                    chosen |= {j.id for j in jobs if _matched_skills(j, slots.skills)}
+                    selected = [j.id for j in jobs if j.id in chosen][:5]
                     reasons = {r.job_id: r.reason for r in out.reasons if r.job_id in selected}
                     times["answer"] = int((time.monotonic() - t) * 1000)
                 by_id = {j.id: j for j in jobs}
@@ -161,7 +188,7 @@ class ChatService:
                     JobCardData(
                         by_id[i],
                         reasons.get(i, ""),
-                        [s for s in (by_id[i].required_skills or []) if s in slots.skills],
+                        _matched_skills(by_id[i], slots.skills),
                     )
                     for i in selected
                 ]

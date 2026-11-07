@@ -38,7 +38,9 @@ def make_svc(db):
                     employment_type=None,
                 )
             if schema.__name__ == "AnswerOut":
-                return schema.model_validate(dict(answer_text="추천해요", job_ids=ids or [], reasons=[]))
+                return schema.model_validate(
+                    dict(answer_text="추천해요", job_ids=ids or [], reasons=[])
+                )
             return schema.model_validate(dict(answer_text="안녕하세요."))
 
         service = ChatService(
