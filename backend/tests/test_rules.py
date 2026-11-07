@@ -75,3 +75,36 @@ def test_asset_robots_are_per_host_and_share_budget():
         p.before_request("https://cdn.example.org/next.png", asset=True)
     with pytest.raises(DomainNotAllowed):
         p.before_request("https://cdn.example.org/detail")
+
+
+def test_cached_robots_consumes_no_slot_or_delay(tmp_path, monkeypatch):
+    from jobda.crawl.cache import PageCache
+    from jobda.crawl.documents import make_policy
+
+    cache = PageCache(tmp_path, 24)
+    cache.put("https://www.saramin.co.kr/robots.txt", "User-agent: *\nDisallow:")
+    p = make_policy(site(delay=3, maximum=1), cache)
+    sleeps = []
+    p.clock, p.sleep = lambda: 0, sleeps.append
+    p.before_request("https://www.saramin.co.kr/a")
+    assert p.requests_made == 1
+    assert sleeps == []
+
+
+def test_network_robots_consumes_slot_and_delay(tmp_path, monkeypatch):
+    import httpx
+
+    from jobda.crawl.cache import PageCache
+    from jobda.crawl.documents import make_policy
+
+    calls, sleeps = [], []
+    def get(url, **kw):
+        calls.append(url)
+        return httpx.Response(200, text="User-agent: *\nDisallow:")
+    monkeypatch.setattr(httpx, "get", get)
+    p = make_policy(site(delay=3, maximum=2), PageCache(tmp_path, 24))
+    p.clock, p.sleep = lambda: 0, sleeps.append
+    p.before_request("https://www.saramin.co.kr/a")
+    assert calls == ["https://www.saramin.co.kr/robots.txt"]
+    assert p.requests_made == 2
+    assert sleeps == [3]

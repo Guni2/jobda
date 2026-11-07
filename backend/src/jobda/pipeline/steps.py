@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from jobda.crawl.cache import PageCache
 from jobda.crawl.crawler import crawl_site
 from jobda.crawl.documents import make_policy
-from jobda.crawl.rules import CrawlBlocked, RobotsDisallowed, SiteConfig
+from jobda.crawl.rules import CrawlBlocked, RequestBudgetExceeded, RobotsDisallowed, SiteConfig
 from jobda.db.models import PipelineRun, Site
 from jobda.index.indexer import index_step
 from jobda.parse.step import parse_step
@@ -19,7 +19,8 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
     stmt = select(Site).where(Site.enabled.is_(True)).order_by(Site.id)
     if site_name:
         stmt = stmt.where(Site.name == site_name)
-    result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}, "unchanged": 0})
+    result = StepResult(0, 0, meta={"by_site": {}, "listed": 0, "blocked": {}, "unchanged": 0,
+                                  "budget_exhausted": False})
     for site in db.scalars(stmt).all():
         fixture_mode = (deps.settings.data_dir / ".fixture-mode").exists()
         cache_root = "fixtures" if fixture_mode else "raw"
@@ -36,12 +37,19 @@ def crawl_step(db: Session, run: PipelineRun, deps: Deps, site_name: str | None 
             result.meta["by_site"][site.name] = crawled.fetched
             result.meta["listed"] += crawled.listed
             result.meta["skipped_images"] = result.meta.get("skipped_images", 0) + crawled.skipped_images
-            result.meta.setdefault("budget_exhausted", {})[site.name] = crawled.budget_exhausted
+            result.meta.setdefault("budget_exhausted_by_site", {})[site.name] = crawled.budget_exhausted
+            if crawled.budget_exhausted:
+                result.meta["budget_exhausted"] = True
+                result.status = "partial"
             if crawled.blocked:
                 result.meta["blocked"][site.name] = crawled.blocked
         except CrawlBlocked as exc:
             result.failed_count += 1
             result.meta["blocked"][site.name] = exc.reason
+        except RequestBudgetExceeded:
+            result.meta["budget_exhausted"] = True
+            result.meta.setdefault("budget_exhausted_by_site", {})[site.name] = True
+            result.status = "partial"
         except RobotsDisallowed:
             result.skipped_count += 1
             result.meta["skipped_robots"] = result.meta.get("skipped_robots", 0) + 1

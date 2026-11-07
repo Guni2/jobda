@@ -18,11 +18,6 @@ class RenderWaitFailed(RuntimeError):
 
 def make_policy(config: SiteConfig, cache: PageCache, *, fixtures: bool = False) -> CrawlPolicy:
     def load_robots(url: str) -> str:
-        cached = cache.get(url)
-        if cached is not None:
-            return cached
-        if fixtures:
-            return "User-agent: *\nDisallow:"
         response = httpx.get(url, timeout=20, follow_redirects=False)
         if response.status_code == 404:
             text = "User-agent: *\nDisallow:"
@@ -32,7 +27,8 @@ def make_policy(config: SiteConfig, cache: PageCache, *, fixtures: bool = False)
             text = response.text
         cache.put(url, text)
         return text
-    return CrawlPolicy(config, None, robots_loader=load_robots)
+    return CrawlPolicy(config, None, robots_loader=load_robots,
+                       robots_cache=(lambda url: "User-agent: *\nDisallow:") if fixtures else cache.get)
 
 
 @dataclass

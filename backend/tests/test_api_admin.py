@@ -169,3 +169,20 @@ def test_crawl_all_unchanged_pass_rate(client, db):
     db.flush()
     data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
     assert data["pass_rate"] == 1
+
+
+def test_budget_partial_survives_daily_aggregation(client, db):
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    db.add_all([
+        PipelineStepRun(run_id=run.id, step="crawl", in_count=3, out_count=1,
+                        meta={"budget_exhausted": True, "status": "partial"}),
+        PipelineStepRun(run_id=run.id, step="crawl", in_count=1, out_count=1,
+                        meta={"budget_exhausted": False, "status": "success"}),
+    ])
+    db.flush()
+    data = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][0]
+    assert data["status"] == "partial"
+    assert data["meta"]["budget_exhausted"] is True
+    assert data["failed_count"] == 0

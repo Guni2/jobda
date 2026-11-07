@@ -236,3 +236,25 @@ def test_newly_allowed_images_reparse_unchanged_html(db, setup_crawl):
     assert result.fetched == 3
     raw = db.scalar(select(RawPosting).where(RawPosting.source_id == "1"))
     assert len(raw.image_paths) == 1
+
+
+def test_budget_exhaustion_is_partial_run_and_step(db, setup_crawl, monkeypatch, tmp_path):
+    from jobda.api.admin import step_views
+    from jobda.config import Settings
+    from jobda.db.models import PipelineStepRun
+    from jobda.pipeline import steps
+    from jobda.pipeline.runner import Deps, run_pipeline
+
+    site, _, driver, _, _, _ = setup_crawl
+    site.max_requests_per_run = 2
+    site.request_delay_sec = 0
+    monkeypatch.setitem(steps.STEP_REGISTRY, "crawl",
+                        lambda db, run, deps: steps.crawl_step(db, run, deps, site.name))
+    monkeypatch.setattr(steps, "make_policy", lambda config, cache, **kw: CrawlPolicy(config, None))
+    run = run_pipeline(db, ["crawl"], Deps(Settings(data_dir=tmp_path), lambda: driver, None, None, None))
+    row = db.scalar(select(PipelineStepRun).where(PipelineStepRun.run_id == run.id))
+    assert run.status == "partial"
+    assert row.meta["status"] == "partial"
+    assert row.meta["budget_exhausted"] is True
+    assert (row.in_count, row.out_count, row.failed_count) == (3, 1, 0)
+    assert step_views([row])[0].status == "partial"

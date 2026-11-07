@@ -26,6 +26,7 @@ class StepResult:
     skipped_count: int = 0
     cost_usd: float | None = None
     meta: dict[str, Any] = field(default_factory=dict)
+    status: Literal["success", "partial"] = "success"
 
 
 @dataclass
@@ -69,8 +70,9 @@ def run_pipeline(
             step.failed_count = result.failed_count
             step.skipped_count = result.skipped_count
             step.cost_usd = result.cost_usd
-            step.meta = result.meta
-            partial = partial or result.failed_count > 0
+            status = "partial" if result.failed_count or result.status == "partial" else "success"
+            step.meta = result.meta | {"status": status}
+            partial = partial or status == "partial"
         except Exception as exc:
             db.rollback()
             step.meta = {"error": type(exc).__name__}

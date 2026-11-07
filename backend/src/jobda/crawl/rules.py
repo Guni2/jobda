@@ -59,6 +59,7 @@ class CrawlPolicy:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         robots_loader: Callable[[str], str] | None = None,
+        robots_cache: Callable[[str], str | None] | None = None,
     ):
         self.site = site
         self.clock = clock
@@ -67,6 +68,7 @@ class CrawlPolicy:
         self._last_request: float | None = None
         self._robots: RobotFileParser | None = None
         self.robots_loader = robots_loader
+        self.robots_cache = robots_cache
         self._robots_by_origin: dict[str, RobotFileParser] = {}
         if robots_txt is not None:
             self._robots = RobotFileParser()
@@ -86,10 +88,14 @@ class CrawlPolicy:
         origin = f"{parsed.scheme}://{parsed.netloc}"
         robots = self._robots_by_origin.get(origin)
         if robots is None and self.robots_loader is not None:
-            # robots bootstrap has no recursive robots check, but consumes the same budget and delay.
-            self._reserve_request()
+            robots_url = origin + "/robots.txt"
+            text = self.robots_cache(robots_url) if self.robots_cache else None
+            if text is None:
+                # Only an actual robots network request consumes a slot and delay.
+                self._reserve_request()
+                text = self.robots_loader(robots_url)
             robots = RobotFileParser()
-            robots.parse(normalize_robots(self.robots_loader(origin + "/robots.txt")).splitlines())
+            robots.parse(normalize_robots(text).splitlines())
             self._robots_by_origin[origin] = robots
             if parsed.hostname == self.site.base_domain:
                 self._robots = robots

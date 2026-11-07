@@ -74,7 +74,7 @@ class SeleniumDriver:
         self._connection.execute(self._devtools.fetch.enable())  # type: ignore[no-untyped-call]
 
     def _automatic_content(self, kind: str, frame_id: str) -> bool:
-        return kind in {"image", "iframe", "frame", "object", "embed"} or (
+        return kind in {"image", "iframe", "frame", "object", "embed", "font", "media"} or (
             kind == "document" and frame_id != self._main_frame
         )
 

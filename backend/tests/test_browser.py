@@ -69,13 +69,15 @@ def test_failed_render_wait_does_not_poison_cache(tmp_path):
     assert len(driver.opened) == 2
 
 
-@pytest.mark.parametrize("kind", ["image", "iframe", "frame", "object", "embed"])
+@pytest.mark.parametrize("kind", ["image", "iframe", "frame", "object", "embed", "font", "media"])
 def test_browser_automatic_images_and_frames_are_blocked(kind):
     driver = SeleniumDriver.__new__(SeleniumDriver)
     driver._main_frame = "main"
     assert driver._automatic_content(kind, "main")
     assert driver._automatic_content("document", "child-frame")
     assert not driver._automatic_content("document", "main")
+    for allowed in ("script", "stylesheet", "xhr", "fetch"):
+        assert not driver._automatic_content(allowed, "main")
 
 
 @pytest.mark.live

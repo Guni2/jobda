@@ -56,11 +56,19 @@ def step_views(rows: list[PipelineStepRun]) -> list[StepView]:
             costs = [r.cost_usd for r in matching if r.cost_usd is not None]
             view.cost_usd = sum(costs) if costs else None
             view.status = (
-                "partial" if view.failed_count or any("error" in r.meta for r in matching) else "done"
+                "partial" if view.failed_count or any(
+                    "error" in r.meta or r.meta.get("status") == "partial"
+                    or (any(r.meta["budget_exhausted"].values())
+                        if isinstance(r.meta.get("budget_exhausted"), dict)
+                        else r.meta.get("budget_exhausted", False))
+                    for r in matching
+                ) else "done"
             )
             for row in matching:
                 for key, value in row.meta.items():
-                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if isinstance(value, bool):
+                        view.meta[key] = view.meta.get(key, False) or value
+                    elif isinstance(value, (int, float)):
                         view.meta[key] = view.meta.get(key, 0) + value
                     elif isinstance(value, dict):
                         view.meta.setdefault(key, {}).update(value)

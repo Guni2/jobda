@@ -37,6 +37,15 @@ test("disabled sites appear separately in the collection node", () => {
   expect(screen.getByText(/사람인 비활성/)).toHaveTextContent("접속 불가");
 });
 
+test("budget partial is visible even with zero failures", () => {
+  media(false);
+  const data = {...overview, steps:overview.steps.map(s => s.step === "crawl" ? {
+    ...s, status:"partial" as const, failed_count:0, meta:{budget_exhausted:true},
+  } : s)};
+  render(<PipelineGraph overview={data} selected="crawl" onSelect={() => {}}/>);
+  expect(screen.getByRole("button", {name:/상세 수집/}).querySelector(".state-dot")).toHaveClass("partial");
+});
+
 test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("unchanged is separate from skipped and pass-rate denominator", (input, output, unchanged, rate) => {
   media(false);
   const data = {...overview, steps: overview.steps.map(s => s.step === "crawl" ? {
