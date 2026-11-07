@@ -39,7 +39,7 @@ def make_svc(db):
                 )
             if schema.__name__ == "AnswerOut":
                 return schema.model_validate(
-                    dict(answer_text="추천해요", job_ids=ids or [], reasons=[])
+                    dict(no_match=False, answer_text="추천해요", job_ids=ids or [], reasons=[])
                 )
             return schema.model_validate(dict(answer_text="안녕하세요."))
 

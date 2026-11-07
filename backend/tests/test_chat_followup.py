@@ -36,7 +36,7 @@ def _service(db, slots_out, payloads, answer_ids=None):
         payload = json.loads(user)
         payloads.append(payload)
         ids = answer_ids if answer_ids is not None else [j["id"] for j in payload["jobs"]]
-        return schema.model_validate(dict(answer_text="찾았어요", job_ids=ids, reasons=[]))
+        return schema.model_validate(dict(no_match=False, answer_text="찾았어요", job_ids=ids, reasons=[]))
 
     return ChatService(
         db,

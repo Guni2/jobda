@@ -95,7 +95,7 @@ def test_answer_request_contains_posting_facts_and_missing_data_rules(db, add_jo
                 exclude_shown=False,
             )
         assert schema is AnswerOut
-        return schema(answer_text="공고를 확인했어요.", job_ids=[job.id], reasons=[])
+        return schema(no_match=False, answer_text="공고를 확인했어요.", job_ids=[job.id], reasons=[])
 
     llm, calls = recording_client(respond)
     router = SimpleNamespace(route=lambda *args: RouteDecision("recommend", 1, "fixed", 0))

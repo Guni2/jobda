@@ -21,7 +21,7 @@ def service(db, location):
         for job in facts:
             assert {"location_sido", "location_sigungu", "career_type", "career_min",
                     "career_max", "deadline", "employment_type"} <= job.keys()
-        return schema(answer_text="공고의 실제 값을 확인하세요.",
+        return schema(no_match=False, answer_text="공고의 실제 값을 확인하세요.",
                       job_ids=[j["id"] for j in facts], reasons=[])
 
     return ChatService(db, FixedRouter(), FakeLLM(handler), FakeEmbedder(),

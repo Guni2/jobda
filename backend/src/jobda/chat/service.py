@@ -30,9 +30,12 @@ class ReasonOut(BaseModel):
 class AnswerOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer_text: str
+    no_match: bool
     job_ids: list[int]
     reasons: list[ReasonOut]
 
+
+SERVICE_SCOPE = "IT 개발·데이터 직무 채용공고(잡코리아·사람인)"
 
 ANSWER_PROMPT = (
     "당신은 채용공고 추천 서비스 '잡다'의 상담원입니다. 제공된 공고만 근거로 추천하세요. "
@@ -57,8 +60,16 @@ ANSWER_PROMPT = (
     "문단 사이는 빈 줄로 나누세요. "
     "제안 질문은 requested_conditions와 찾은 공고를 보고 "
     "이번 대화에 맞게 직접 만드세요. 사용자가 이미 말한 조건(지역·경력·기술·직무)을 다시 묻지 말고, "
-    "아직 말하지 않은 조건으로 좁히거나 인접한 지역·기술·직무로 넓히는 제안을 하세요. "
+    "아직 말하지 않은 기술·직무 조건으로 좁히거나 인접한 기술·직무로 넓히는 제안을 하세요. "
     "형식은 '~도 찾아드릴까요?' 또는 '~로 좁혀 볼까요?'처럼 상담원이 제안하는 말투입니다. "
+    "[일치 없음] 제공된 공고 중 요청 직무·기술과 실제로 맞는 공고가 하나도 없으면 "
+    "no_match=true, job_ids=[], reasons=[]로 두세요. 맞는 공고가 있으면 no_match=false입니다. "
+    "요청 직무와 다른 직무의 공고를 대안으로 추천하지 마세요. "
+    "맞는 공고가 없을 때는 위 목록 구성 대신 answer_text에 service_scope를 근거로 "
+    "왜 없는지 한두 문장으로 솔직하게 설명하세요. 글머리표 목록은 쓰지 마세요. "
+    "마지막에는 service_scope 범위 안의 인접 IT 직무 등에 대한 제안 질문 하나만 쓰세요. "
+    "예: '프론트엔드나 UI 개발 같은 인접 IT 직무도 찾아드릴까요?' "
+    "모든 경우에 requested_conditions에 없는 지역을 제안하거나 언급하지 마세요. "
     "[reasons] 공고마다 한 문장으로, 사용자 조건과 맞는 점"
     "(예: 'Python을 쓰는 서울 구로구 경력직 공고예요')을 말하세요. 마크다운 금지."
 )
@@ -175,6 +186,7 @@ class ChatService:
                         json.dumps(
                             {
                                 "message": message,
+                                "service_scope": SERVICE_SCOPE,
                                 "requested_conditions": slots.model_dump(),
                                 "must_include_ids": must_include,
                                 "jobs": [
@@ -203,7 +215,9 @@ class ChatService:
                         sink,
                     ).value
                     answer = clean_answer(out.answer_text)
-                    chosen = set(filter_answer_ids(out.job_ids, [j.id for j in jobs]))
+                    chosen = set() if out.no_match else set(
+                        filter_answer_ids(out.job_ids, [j.id for j in jobs])
+                    )
                     # Skills are OR conditions: a job sharing any requested skill keeps its card
                     # even when the LLM read the request as "all skills required".
                     chosen |= set(must_include)

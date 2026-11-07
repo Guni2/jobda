@@ -22,7 +22,9 @@ def _service(db, answer_ids, prompts):
             return SlotsLLM(job_category="백엔드", location=None, career_years=None,
                             skills=["Java", "Python"], employment_type=None, exclude_shown=False)
         prompts.append(system)
-        return schema.model_validate(dict(answer_text="**추천**해요", job_ids=answer_ids, reasons=[]))
+        return schema.model_validate(
+            dict(no_match=False, answer_text="**추천**해요", job_ids=answer_ids, reasons=[])
+        )
 
     return ChatService(
         db, _Router(), FakeLLM(handler), FakeEmbedder(),
