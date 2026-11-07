@@ -11,7 +11,7 @@ from jobda.chat.budget import BudgetGuard
 from jobda.chat.faq import search_faq
 from jobda.chat.guard import filter_answer_ids
 from jobda.chat.router import Route, Router
-from jobda.chat.slots import Slots, extract_slots
+from jobda.chat.slots import Slots, extract_turn
 from jobda.db.models import ChatLog, Job
 from jobda.index.embedder import Embedder
 from jobda.llm.base import LLMClient, TextSink, structured_streaming
@@ -38,13 +38,21 @@ ANSWER_PROMPT = (
     "당신은 채용공고 추천 서비스 '잡다'의 상담원입니다. 제공된 공고만 근거로 추천하세요. "
     "[선택 기준] 사용자가 말한 기술은 OR 조건입니다. 기술 중 하나라도 맞거나 직무가 관련되면 "
     "추천에 포함하세요. 모든 기술을 동시에 요구하지 마세요. job_ids와 reasons에는 제공된 ID만 쓰세요. "
+    "must_include_ids는 반드시 job_ids에 넣으세요. answer_text에 쓰는 공고 수와 글머리표는 "
+    "job_ids와 정확히 같아야 합니다. "
+    "[문장] '사용자가'·'사용자님'·'당신'처럼 부르지 말고, 사용자의 관심사를 추측하지 마세요. "
+    "사용자가 요청한 조건은 requested_conditions에 있는 값뿐입니다. 거기 없는 지역·조건을 "
+    "사용자가 요청했다고 말하지 마세요. 글머리표는 jobs에 주어진 순서대로 쓰세요. "
+    "정보가 비어 있는 공고가 있으면 글머리표마다 반복하지 말고 목록 뒤에 "
+    "'세부 조건은 원문에서 확인해 주세요'를 한 번만 쓰세요. "
     "[사실] 공고 데이터에 없는 지역·경력·마감·업무는 말하지 마세요. 값이 비어 있으면 추정하지 말고 "
     "'지역 미기재'처럼 짧게 밝히세요. 사용자 조건과 다른 점이 있으면 솔직하게 말하세요. "
     "body_status가 image_blocked나 empty면 본문은 원문에서 확인해야 한다고 알려주세요. "
-    "[answer_text] 마크다운으로 ChatGPT처럼 읽기 좋게 쓰세요. 사용자를 '사용자님'이라 부르지 말고 "
+    "[answer_text] 마크다운으로 ChatGPT처럼 읽기 좋게 쓰세요. "
     "친근한 존댓말을 쓰세요. 구성: 첫 문단은 찾은 결과를 한두 문장으로 요약하고 핵심어(건수·지역·기술)를 "
     "**굵게** 표시합니다. 이어서 추천 공고마다 글머리표 한 줄('- **회사명** — 조건과 맞는 점')을 씁니다. "
-    "마지막 문단은 다음 대화를 이끄는 제안 질문 하나입니다. "
+    "마지막 문단은 다음 대화를 이끄는 제안 질문 한 문장뿐이며, 그 뒤에 아무것도 덧붙이지 마세요"
+    "('무엇이든 도와드릴게요' 같은 말 금지). "
     "제목(#)·표·코드블록은 쓰지 말고 한국어로만 쓰세요. "
     "문단 사이는 빈 줄로 나누세요. "
     "제안 질문은 requested_conditions와 찾은 공고를 보고 "
@@ -105,7 +113,7 @@ class ChatService:
 
     def handle(
         self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None,
-        on_text: TextSink | None = None,
+        on_text: TextSink | None = None, seen_job_ids: list[int] | None = None,
     ) -> ChatResult:
         streamed = [False]
 
@@ -123,7 +131,8 @@ class ChatService:
         times: dict[str, int] = {"route": decision.latency_ms}
         if decision.route == "recommend":
             t = time.monotonic()
-            slots = extract_slots(self.llm, message, slots)
+            slots, exclude_shown = extract_turn(self.llm, message, slots, history)
+            seen = set(seen_job_ids or []) if exclude_shown else set()
             times["slots"] = int((time.monotonic() - t) * 1000)
             if not slots.is_searchable():
                 answer = "어떤 직무나 기술을 찾으시는지 알려주시면 맞는 공고를 찾아볼게요."
@@ -140,10 +149,15 @@ class ChatService:
                 ) if not slots.location or sido or sigungu else []
                 times["search"] = int((time.monotonic() - t) * 1000)
                 retrieved = [h.job_id for h in hits]
-                jobs = [job for h in hits[:5] if (job := self.db.get(Job, h.job_id)) is not None]
+                fresh = [h for h in hits if h.job_id not in seen]
+                jobs = [job for h in fresh[:5] if (job := self.db.get(Job, h.job_id)) is not None]
+                must_include = [j.id for j in jobs if _matched_skills(j, slots.skills)]
                 reasons: dict[int, str] = {}
                 if not jobs:
-                    if slots.location and not (sido or sigungu):
+                    if seen and hits:
+                        answer = ("이번 조건에서 아직 보여드리지 않은 공고는 없어요. "
+                                  "지역이나 기술 조건을 바꿔서 다시 찾아볼까요?")
+                    elif slots.location and not (sido or sigungu):
                         answer = "요청하신 지역을 확인하지 못했어요. 시도나 시군구 이름을 알려주세요."
                     elif slots.location:
                         answer = (f"요청 조건에서 {slots.location} 지역이 일치하는 공고를 찾지 못했어요. "
@@ -162,6 +176,7 @@ class ChatService:
                             {
                                 "message": message,
                                 "requested_conditions": slots.model_dump(),
+                                "must_include_ids": must_include,
                                 "jobs": [
                                     {
                                         "id": j.id,
@@ -191,7 +206,7 @@ class ChatService:
                     chosen = set(filter_answer_ids(out.job_ids, [j.id for j in jobs]))
                     # Skills are OR conditions: a job sharing any requested skill keeps its card
                     # even when the LLM read the request as "all skills required".
-                    chosen |= {j.id for j in jobs if _matched_skills(j, slots.skills)}
+                    chosen |= set(must_include)
                     selected = [j.id for j in jobs if j.id in chosen][:5]
                     reasons = {r.job_id: r.reason for r in out.reasons if r.job_id in selected}
                     times["answer"] = int((time.monotonic() - t) * 1000)

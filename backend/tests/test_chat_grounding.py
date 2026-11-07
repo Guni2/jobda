@@ -1,4 +1,5 @@
 """Assert the real OpenAI adapter's request, rather than trusting FakeLLM prose."""
+
 import json
 from datetime import date
 from pathlib import Path
@@ -52,13 +53,20 @@ def recording_client(respond):
 
 
 def test_slot_request_preserves_korean_place_names():
-    llm, calls = recording_client(lambda schema: schema(
-        job_category="백엔드", location="강남", career_years=0, skills=[], employment_type=None
-    ))
+    llm, calls = recording_client(
+        lambda schema: schema(
+            job_category="백엔드",
+            location="강남",
+            career_years=0,
+            skills=[],
+            employment_type=None,
+            exclude_shown=False,
+        )
+    )
     result = extract_slots(llm, "강남 백엔드 신입 공고 추천해줘", Slots())
     system = calls[0]["messages"][0]["content"]
-    description = calls[0]["response_format"].model_json_schema()["properties"]["location"].get(
-        "description", ""
+    description = (
+        calls[0]["response_format"].model_json_schema()["properties"]["location"].get("description", "")
     )
     assert "사용자가 쓴 한국어 지명 그대로" in system
     assert "영문으로 번역하지" in system
@@ -78,8 +86,14 @@ def test_answer_request_contains_posting_facts_and_missing_data_rules(db, add_jo
 
     def respond(schema):
         if schema is SlotsLLM:
-            return schema(job_category="백엔드", location="강남", career_years=0,
-                          skills=[], employment_type=None)
+            return schema(
+                job_category="백엔드",
+                location="강남",
+                career_years=0,
+                skills=[],
+                employment_type=None,
+                exclude_shown=False,
+            )
         assert schema is AnswerOut
         return schema(answer_text="공고를 확인했어요.", job_ids=[job.id], reasons=[])
 

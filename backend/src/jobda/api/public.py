@@ -24,7 +24,8 @@ DB = Annotated[Session, Depends(get_db)]
 def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)]) -> ChatResponse:
     try:
         result = service.handle(
-            req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots
+            req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
+            seen_job_ids=req.seen_job_ids,
         )
     except (LLMError, LLMRefusal, ValueError):
         raise HTTPException(
@@ -59,6 +60,7 @@ def chat_stream(
             result = service.handle(
                 req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
                 on_text=lambda piece: events.put(("delta", {"text": piece})),
+                seen_job_ids=req.seen_job_ids,
             )
             events.put(("done", _response(result).model_dump(mode="json")))
         except (LLMError, LLMRefusal, ValueError):

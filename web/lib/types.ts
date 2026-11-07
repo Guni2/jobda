@@ -4,7 +4,7 @@ export interface SlotsView {
   skills: string[]; employment_type: string | null;
 }
 export type ChatTurn = { role: "user" | "assistant"; content: string };
-export interface ChatRequest { session_id: string; message: string; history: ChatTurn[]; slots: SlotsView | null }
+export interface ChatRequest { session_id: string; message: string; history: ChatTurn[]; slots: SlotsView | null; seen_job_ids?: number[] }
 export interface JobCard {
   id: number; company: string; title: string; location: string; career_label: string;
   employment_type: string | null; deadline: string | null; d_day: number | null;

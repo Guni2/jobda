@@ -35,7 +35,7 @@ def make_svc(db):
                     location=None,
                     career_years=None,
                     skills=[],
-                    employment_type=None,
+                    employment_type=None, exclude_shown=False
                 )
             if schema.__name__ == "AnswerOut":
                 return schema.model_validate(

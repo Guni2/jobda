@@ -15,7 +15,7 @@ def service(db, location):
     def handler(system, user, schema):
         if schema.__name__ == "SlotsLLM":
             return schema(job_category="백엔드", location=location, career_years=None,
-                          skills=["Java"], employment_type=None)
+                          skills=["Java"], employment_type=None, exclude_shown=False)
         facts = json.loads(user)["jobs"]
         assert "사용자 조건과 다른 점이 있으면" in system
         for job in facts:

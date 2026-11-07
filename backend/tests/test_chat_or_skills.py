@@ -20,7 +20,7 @@ def _service(db, answer_ids, prompts):
     def handler(system, user, schema):
         if schema.__name__ == "SlotsLLM":
             return SlotsLLM(job_category="백엔드", location=None, career_years=None,
-                            skills=["Java", "Python"], employment_type=None)
+                            skills=["Java", "Python"], employment_type=None, exclude_shown=False)
         prompts.append(system)
         return schema.model_validate(dict(answer_text="**추천**해요", job_ids=answer_ids, reasons=[]))
 
@@ -85,7 +85,7 @@ def test_slot_prompt_keeps_broad_job_words():
     def handler(system, user, schema):
         seen.append(system)
         return SlotsLLM(job_category="개발자", location="구로", career_years=None, skills=[],
-                        employment_type=None)
+                        employment_type=None, exclude_shown=False)
 
     extract_slots(FakeLLM(handler), "구로 경력 개발자", Slots())
     assert "개발자" in seen[0] and "job_category" in seen[0]

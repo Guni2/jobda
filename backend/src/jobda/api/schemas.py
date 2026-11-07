@@ -26,6 +26,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     history: list[ChatTurn] = Field(default_factory=list, max_length=20)
     slots: SlotsView | None = None
+    seen_job_ids: list[int] = Field(default_factory=list, max_length=200)
 
     @field_validator("session_id")
     @classmethod

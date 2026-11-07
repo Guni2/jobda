@@ -53,6 +53,7 @@ def demo_handler(system: str, user: str, schema: type[BaseModel]) -> BaseModel:
                 "career_years": 0 if "신입" in message else int(years[1]) if years else None,
                 "skills": ["Python"] if "Python" in message or "파이썬" in message else [],
                 "employment_type": "정규직" if "정규직" in message else None,
+                "exclude_shown": "다른" in message or "제외" in message,
             }
         )
     if schema.__name__ == "AnswerOut":

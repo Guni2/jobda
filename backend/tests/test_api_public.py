@@ -88,3 +88,23 @@ def test_fake_api_routes(client, message, route):
     response = client.post("/api/chat", json=request(message=message))
     assert response.status_code == 200
     assert response.json()["route"] == route
+
+
+def test_chat_accepts_seen_job_ids_and_caps_them(client):
+    assert client.post("/api/chat", json=request(seen_job_ids=[1] * 201)).status_code == 422
+    assert client.post("/api/chat", json=request(seen_job_ids="x")).status_code == 422
+
+
+def test_chat_stream_passes_seen_job_ids(client, monkeypatch):
+    from jobda.chat.service import ChatService
+    captured = {}
+    real = ChatService.handle
+
+    def spy(self, *args, **kwargs):
+        captured.update(kwargs)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(ChatService, "handle", spy)
+    client.post("/api/chat/stream", json=request(seen_job_ids=[5, 6]))
+    client.post("/api/chat", json=request(seen_job_ids=[7]))
+    assert captured["seen_job_ids"] == [7]

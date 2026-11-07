@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { postChatStream } from "@/lib/api";
+import { seenJobIds } from "@/lib/chat";
 import { getSessionId } from "@/lib/session";
 import { useStored } from "@/lib/storage";
 import type { JobCard as Job, SlotsView } from "@/lib/types";
@@ -39,7 +40,8 @@ export default function Page() {
     let streamed = "";
     try {
       const response = await postChatStream({session_id: getSessionId(), message,
-        history: messages.slice(-20).map(m => ({role: m.role, content: m.content})), slots}, piece => {
+        history: messages.slice(-20).map(m => ({role: m.role, content: m.content})), slots,
+        seen_job_ids: seenJobIds(messages)}, piece => {
         streamed += piece;
         setMessages([...next, {id: answerId, role: "assistant", content: streamed, streaming: true}]);
       });

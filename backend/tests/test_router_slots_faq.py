@@ -16,7 +16,12 @@ def test_slots_accumulate():
     responses = iter(
         [
             SlotsLLM(
-                job_category=None, location="강남", career_years=None, skills=["Python"], employment_type=None
+                job_category=None,
+                location="강남",
+                career_years=None,
+                skills=["Python"],
+                employment_type=None,
+                exclude_shown=False,
             ),
             SlotsLLM(
                 job_category="백엔드",
@@ -24,6 +29,7 @@ def test_slots_accumulate():
                 career_years=0,
                 skills=["SQL", "Python"],
                 employment_type=None,
+                exclude_shown=False,
             ),
         ]
     )
