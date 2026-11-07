@@ -45,3 +45,18 @@ def test_run_cli_steps_option(monkeypatch):
     result = CliRunner().invoke(cli.app, ["run", "--steps", "parse,dedup"])
     assert result.exit_code == 0, result.output
     assert called == [(["parse", "dedup"], "all")]
+
+
+def test_crawl_all_skips_disabled_sites(db):
+    from jobda.db.models import PipelineRun, Site
+    from jobda.pipeline.steps import crawl_step
+
+    db.add(Site(name="사람인", base_domain="www.saramin.co.kr",
+                list_url="https://www.saramin.co.kr/list", enabled=False))
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    adapters = deps()
+    adapters.driver_factory = lambda: (_ for _ in ()).throw(AssertionError("must not open browser"))
+    result = crawl_step(db, run, adapters)
+    assert (result.in_count, result.out_count, result.failed_count) == (0, 0, 0)

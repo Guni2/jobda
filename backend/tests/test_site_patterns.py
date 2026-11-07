@@ -15,7 +15,9 @@ def test_real_seed_and_source_ids():
     rows = json.loads(Path("seeds/sites.json").read_text(encoding="utf-8"))
     for row in rows:
         assert row["list_url"] != "https://" + row["base_domain"] + "/list"
-        assert row["enabled"] is True
+        assert row["enabled"] is ("jobkorea" in row["base_domain"])
+        if "saramin" in row["base_domain"]:
+            assert "ERR_EMPTY_RESPONSE" in row["disabled_reason"]
         assert isinstance(row["asset_domains"], list)
         detail = next(p for p in row["patterns"] if p["page_type"] == "detail")
         if "jobkorea" in row["base_domain"]:
@@ -42,7 +44,8 @@ def test_robots_extra_blank_lines_preserve_restrictions():
 def test_seed_updates_existing_sites_and_versions(db):
     sites = load_seed_sites(db, Path("seeds/fixtures.json"))
     load_seed_sites(db, Path("seeds/sites.json"))
-    assert sites[0].enabled
+    assert not sites[0].enabled
+    assert "ERR_EMPTY_RESPONSE" in sites[0].disabled_reason
     assert "search" in sites[0].list_url.lower()
     patterns = db.scalars(
         select(CrawlPattern).where(CrawlPattern.site_id == sites[0].id, CrawlPattern.page_type == "list")

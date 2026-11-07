@@ -149,6 +149,7 @@ class Overview(BaseModel):
     date: Date
     kpis: Kpis
     by_site: dict[str, int]
+    disabled_sites: dict[str, str | None] = Field(default_factory=dict)
     steps: list[StepView]
     daily: list[DailyCount]
     last_run: RunView | None
@@ -191,6 +192,7 @@ class SiteIn(BaseModel):
     asset_domains: list[str] = Field(default_factory=list)
     list_url: str
     enabled: bool = True
+    disabled_reason: str | None = None
     request_delay_sec: float = Field(default=3.0, ge=3.0)
     max_requests_per_run: int = Field(default=100, ge=1, le=100)
     cache_ttl_hours: int = Field(default=24, ge=1)

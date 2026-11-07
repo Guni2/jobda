@@ -112,6 +112,7 @@ def load_seed_sites(db: Session, path: Path) -> list[Site]:
         site.name = item["name"]
         site.list_url = item["list_url"]
         site.enabled = item.get("enabled", True)
+        site.disabled_reason = item.get("disabled_reason")
         site.asset_domains = item.get("asset_domains", [])
         for pattern in item["patterns"]:
             versions = list(

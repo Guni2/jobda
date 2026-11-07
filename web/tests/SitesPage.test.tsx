@@ -14,6 +14,8 @@ test("save multiple image hosts from the site form", async () => {
   await user.type(screen.getByLabelText("도메인", {exact:true}), "example.org");
   await user.type(screen.getByLabelText("목록 URL"), "https://example.org/list");
   await user.type(screen.getByLabelText(/허용 이미지 도메인/), "cdn.example.org, img.example.org");
+  await user.type(screen.getByLabelText("비활성 사유"), "헤드리스 접속 불가");
   await user.click(screen.getByRole("button", {name:"설정 저장"}));
   expect(admin.saveSite).toHaveBeenCalledWith(expect.objectContaining({asset_domains:["cdn.example.org", "img.example.org"]}));
+  expect(admin.saveSite).toHaveBeenCalledWith(expect.objectContaining({disabled_reason:"헤드리스 접속 불가"}));
 });

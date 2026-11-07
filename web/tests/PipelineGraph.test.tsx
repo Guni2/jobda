@@ -31,6 +31,12 @@ test("reduced motion stops flow animation", () => {
   expect(container.querySelector(".flow")).toHaveStyle({animation: "none"});
 });
 
+test("disabled sites appear separately in the collection node", () => {
+  media(false);
+  render(<PipelineGraph overview={{...overview, disabled_sites:{"사람인":"접속 불가"}}} selected="crawl" onSelect={() => {}}/>);
+  expect(screen.getByText(/사람인 비활성/)).toHaveTextContent("접속 불가");
+});
+
 test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("unchanged is separate from skipped and pass-rate denominator", (input, output, unchanged, rate) => {
   media(false);
   const data = {...overview, steps: overview.steps.map(s => s.step === "crawl" ? {

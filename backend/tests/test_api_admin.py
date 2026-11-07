@@ -11,6 +11,23 @@ def test_auth(client):
     assert client.get("/api/admin/overview").status_code == 401
 
 
+def test_disabled_reason_roundtrip_and_overview(client):
+    data = dict(name="사람인", base_domain="www.saramin.co.kr",
+                list_url="https://www.saramin.co.kr/list", enabled=False,
+                disabled_reason="헤드리스 접속 불가")
+    created = client.post("/api/admin/sites", headers=HEADERS, json=data).json()
+    assert created["disabled_reason"] == data["disabled_reason"]
+    overview = client.get("/api/admin/overview", headers=HEADERS).json()
+    assert overview["disabled_sites"] == {"사람인": data["disabled_reason"]}
+    assert overview["kpis"]["failed"] == 0
+    data["disabled_reason"] = "검토 완료"
+    updated = client.put(f"/api/admin/sites/{created['id']}", headers=HEADERS, json=data).json()
+    assert updated["disabled_reason"] == "검토 완료"
+    data["disabled_reason"] = None
+    assert client.put(f"/api/admin/sites/{created['id']}", headers=HEADERS,
+                      json=data).json()["disabled_reason"] is None
+
+
 def test_empty_overview(client):
     response = client.get("/api/admin/overview?date=2000-01-01", headers=HEADERS)
     assert response.status_code == 200

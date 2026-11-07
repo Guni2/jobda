@@ -23,7 +23,7 @@ function passRate(s: StepView) {
 export function PipelineGraph({overview, selected, onSelect}: {overview: Overview; selected: Step; onSelect: (step: Step) => void}) {
   const reduced = useSyncExternalStore(subscribe, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
   return <div className="pipeline-scroll"><div className="pipeline-graph">
-    <div data-testid="pipeline-node" className="data-node"><div className="node-icon"><Icon name="briefcase" size={19}/></div><span>크롤링 데이터</span><strong>{overview.kpis.collected}<small>건</small></strong><p>{Object.entries(overview.by_site).map(([name,n]) => `${name} ${n}`).join(" · ") || "수집 기록 대기"}</p></div>
+    <div data-testid="pipeline-node" className="data-node"><div className="node-icon"><Icon name="briefcase" size={19}/></div><span>크롤링 데이터</span><strong>{overview.kpis.collected}<small>건</small></strong><p>{Object.entries(overview.by_site).map(([name,n]) => `${name} ${n}`).join(" · ") || "수집 기록 대기"}</p>{Object.entries(overview.disabled_sites ?? {}).map(([name,reason]) => <p key={name}>{name} 비활성{reason ? ` · ${reason}` : ""}</p>)}</div>
     {overview.steps.map((s, i) => <Fragment key={s.step}>
       <div className="flow" style={{animation: reduced ? "none" : undefined}}><span>›</span></div>
       <button data-testid="pipeline-node" className={`pipeline-node ${selected === s.step ? "selected" : ""}`} onClick={() => onSelect(s.step)} aria-pressed={selected === s.step}>

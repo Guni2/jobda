@@ -25,7 +25,7 @@ export interface StepView {
 }
 export interface DailyCount { date: string; stored: number }
 export interface RunView { id: number; trigger: string; started_at: string; finished_at: string | null; status: string }
-export interface Overview { date: string; kpis: Kpis; by_site: Record<string, number>; steps: StepView[]; daily: DailyCount[]; last_run: RunView | null }
+export interface Overview { disabled_sites?: Record<string, string | null>; date: string; kpis: Kpis; by_site: Record<string, number>; steps: StepView[]; daily: DailyCount[]; last_run: RunView | null }
 export interface Failure { raw_id: number; site: string; source_id: string; step: string; error: string }
 export interface JobCount { id: number; company: string; title: string; count: number }
 export interface JobClick extends JobCount { ctr: number }
@@ -33,7 +33,7 @@ export interface Feedback { up: number; down: number }
 export interface Reactions { top_recommended: JobCount[]; top_clicked: JobClick[]; feedback: Feedback; routes: Record<string, number> }
 export interface SiteIn {
   asset_domains: string[];
-  name: string; base_domain: string; list_url: string; enabled: boolean; request_delay_sec: number;
+  name: string; base_domain: string; list_url: string; enabled: boolean; disabled_reason: string | null; request_delay_sec: number;
   max_requests_per_run: number; cache_ttl_hours: number;
 }
 export interface SiteView extends SiteIn { id: number; robots_checked_at: string | null; robots_allowed: boolean | null }

@@ -121,6 +121,8 @@ def overview(db: DB, date: Date | None = None) -> Overview:
         date=day,
         kpis=kpis,
         by_site=dict(by_site),
+        disabled_sites={s.name: s.disabled_reason for s in db.scalars(
+            select(Site).where(Site.enabled.is_(False)))},
         steps=steps,
         daily=daily,
         last_run=RunView.model_validate(runs[0]) if runs else None,

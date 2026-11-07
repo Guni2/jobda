@@ -30,6 +30,7 @@ class Site(Base):
     asset_domains: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
     list_url: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    disabled_reason: Mapped[str | None] = mapped_column(Text)
     request_delay_sec: Mapped[float] = mapped_column(Float, default=3.0, server_default="3.0")
     max_requests_per_run: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
     cache_ttl_hours: Mapped[int] = mapped_column(Integer, default=24, server_default="24")
