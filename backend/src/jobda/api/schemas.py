@@ -128,7 +128,7 @@ class StepView(BaseModel):
     def pass_rate(self) -> float:
         denominator = (
             self.in_count - int(self.meta.get("duplicates", 0)) - int(self.meta.get("unchanged", 0))
-            if self.step == "crawl" else self.in_count
+            if self.step == "crawl" and not self.meta.get("funnel") else self.in_count
         )
         if denominator <= 0:
             return 1.0 if self.step == "crawl" else 0.0

@@ -133,7 +133,10 @@ def apply_funnel(views: list[StepView], funnel: dict[str, tuple[int, int, int]])
     for view in views:
         n_in, n_out, n_failed = funnel[view.step]
         if view.step == "crawl":
-            view.out_count = n_out  # listed/duplicates/failures stay as the crawl runs recorded them
+            # New postings attempted today; duplicates stay as a separate count in meta.
+            view.out_count = n_out
+            view.in_count = n_out + view.failed_count + view.skipped_count
+            view.meta["funnel"] = True
             continue
         view.in_count, view.out_count, view.failed_count = n_in, n_out, n_failed
         if n_in and view.status == "waiting":

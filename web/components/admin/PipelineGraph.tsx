@@ -3,6 +3,7 @@ import { Fragment, useSyncExternalStore } from "react";
 import type { Overview, Step, StepView } from "@/lib/types";
 import { Icon } from "@/components/user/Icon";
 
+const STEP_ICONS: Record<Step, string> = {crawl: "download", parse: "scan", refine: "sparkle", index: "database"};
 export const STEP_LABELS: Record<Step, string> = {crawl: "상세 수집", parse: "파싱·OCR", refine: "LLM 정제", index: "임베딩·적재"};
 const subscribe = (listener: () => void) => {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -20,18 +21,18 @@ function metaLine(s: StepView) {
   return s.status === "waiting" ? "실행 대기" : `실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
 }
 function passRate(s: StepView) {
-  const denominator = s.in_count - (s.step === "crawl" ? Number(s.meta.duplicates ?? 0) + Number(s.meta.unchanged ?? 0) : 0);
+  const denominator = s.in_count - (s.step === "crawl" && !s.meta.funnel ? Number(s.meta.duplicates ?? 0) + Number(s.meta.unchanged ?? 0) : 0);
   return denominator > 0 ? s.out_count/denominator*100 : s.step === "crawl" ? 100 : 0;
 }
 export function PipelineGraph({overview, selected, onSelect}: {overview: Overview; selected: Step; onSelect: (step: Step) => void}) {
   const reduced = useSyncExternalStore(subscribe, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
   return <div className="pipeline-scroll"><div className="pipeline-graph">
-    <div data-testid="pipeline-node" className="data-node"><div className="node-icon"><Icon name="briefcase" size={19}/></div><span>크롤링 데이터</span><strong>{overview.kpis.collected}<small>건</small></strong><p>{Object.entries(overview.by_site).map(([name,n]) => `${name} ${n}`).join(" · ") || "수집 기록 대기"}</p>{Object.entries(overview.disabled_sites ?? {}).map(([name,reason]) => <p key={name}>{name} 비활성{reason ? ` · ${reason}` : ""}</p>)}</div>
+    <div data-testid="pipeline-node" className="data-node"><div className="node-icon"><Icon name="briefcase" size={18}/></div><span>크롤링 데이터</span><strong>{overview.kpis.collected}<small>건</small></strong><p>{Object.entries(overview.by_site).map(([name,n]) => `${name} ${n}`).join(" · ") || "수집 기록 대기"}</p>{Object.entries(overview.disabled_sites ?? {}).map(([name,reason]) => <p key={name}>{name} 비활성{reason ? ` · ${reason}` : ""}</p>)}</div>
     {overview.steps.map((s, i) => <Fragment key={s.step}>
-      <div className="flow" style={{animation: reduced ? "none" : undefined}}><span>›</span></div>
-      <button data-testid="pipeline-node" className={`pipeline-node ${selected === s.step ? "selected" : ""}`} onClick={() => onSelect(s.step)} aria-pressed={selected === s.step}>
+      <div className={`flow ${s.status}`} style={{animation: reduced ? "none" : undefined}}><span>›</span></div>
+      <button data-testid="pipeline-node" className={`pipeline-node status-${s.status} ${selected === s.step ? "selected" : ""}`} onClick={() => onSelect(s.step)} aria-pressed={selected === s.step}>
         <div className="node-heading"><span className="node-number">0{i+1}</span><i className={`state-dot ${s.status}`}/></div>
-        <h3>{STEP_LABELS[s.step]}</h3><div className="node-counts">{s.in_count}<span>→</span><strong>{s.out_count}</strong></div>
+        <h3><span className="step-icon"><Icon name={STEP_ICONS[s.step]} size={15}/></span>{STEP_LABELS[s.step]}</h3><div className="node-counts">{s.in_count}<span>→</span><strong>{s.out_count}</strong></div>
         <div className="pass-track"><span style={{width: `${Math.min(100, passRate(s))}%`}}/></div>
         <div className="node-rate">통과율 <span>{passRate(s).toFixed(0)}%</span></div><p>{metaLine(s)}</p>
       </button>

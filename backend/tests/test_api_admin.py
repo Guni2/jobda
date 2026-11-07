@@ -90,6 +90,8 @@ def test_overview_funnel_follows_todays_postings_not_reprocessing(client, db):
     steps = {s["step"]: s for s in body["steps"]}
     assert list(steps) == ["crawl", "parse", "refine", "index"]
     assert (steps["crawl"]["out_count"], steps["crawl"]["meta"]["duplicates"]) == (5, 4)
+    # crawl input = new postings attempted today (collected + failed + skipped), not summed list sizes
+    assert (steps["crawl"]["in_count"], steps["crawl"]["pass_rate"]) == (5, 1.0)
     assert (steps["parse"]["in_count"], steps["parse"]["out_count"], steps["parse"]["failed_count"]) == (
         5,
         4,
