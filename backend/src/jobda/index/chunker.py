@@ -12,9 +12,9 @@ class Chunk:
 
 def chunk_job(job: Job) -> list[Chunk]:
     summary = (
-        f"{job.company} | {job.title} | {job.job_category} | "
-        f"{job.location_sido} {job.location_sigungu} | {job.career_type} | "
-        f"필수: {', '.join(job.required_skills)}"
+        f"{job.company} | {job.title} | {job.job_category or ''} | "
+        f"{job.location_sido or ''} {job.location_sigungu or ''} | {job.career_type or ''} | "
+        f"필수: {', '.join(job.required_skills or [])}"
     )
     chunks = [Chunk("summary", summary)]
     for name in ("responsibilities", "requirements", "preferences"):

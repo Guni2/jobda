@@ -9,6 +9,7 @@ export interface JobCard {
   id: number; company: string; title: string; location: string; career_label: string;
   employment_type: string | null; deadline: string | null; d_day: number | null;
   skills: string[]; matched_skills: string[]; reason: string; source_url: string;
+  body_status: "text" | "ocr" | "image_blocked" | "empty";
 }
 export interface ChatResponse { answer: string; route: Route; slots: SlotsView; jobs: JobCard[]; chat_log_id: number }
 export interface PopularJob {

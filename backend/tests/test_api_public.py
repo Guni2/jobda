@@ -33,6 +33,15 @@ def test_chat(client, add_job, db):
     assert body["jobs"][0]["d_day"] is None
 
 
+def test_detail_includes_missing_body_status(client, add_job, db):
+    job = add_job()
+    job.body_status = "image_blocked"
+    db.flush()
+    data = client.get(f"/api/jobs/{job.id}").json()
+    assert data["body_status"] == "image_blocked"
+    assert data["source_url"] == job.source_url
+
+
 @pytest.mark.parametrize(
     "changes",
     [

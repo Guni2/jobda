@@ -46,6 +46,7 @@ class JobCard(BaseModel):
     matched_skills: list[str]
     reason: str
     source_url: str
+    body_status: Literal["text", "ocr", "image_blocked", "empty"]
 
 
 class ChatResponse(BaseModel):
@@ -80,7 +81,7 @@ class EventIn(BaseModel):
 def card_view(card: JobCardData) -> JobCard:
     j = card.job
     career = (
-        "경력무관"
+        "경력 미기재" if j.career_type is None else "경력무관"
         if j.career_type == "무관"
         else ("신입" if j.career_type == "신입" else f"경력 {j.career_min or 0}년+")
     )
@@ -93,10 +94,11 @@ def card_view(card: JobCardData) -> JobCard:
         employment_type=j.employment_type,
         deadline=j.deadline,
         d_day=(j.deadline - date.today()).days if j.deadline else None,
-        skills=j.required_skills,
+        skills=j.required_skills or [],
         matched_skills=card.matched_skills,
         reason=card.reason,
         source_url=j.source_url,
+        body_status=j.body_status,
     )
 
 

@@ -136,7 +136,7 @@ class ChatService:
                     JobCardData(
                         by_id[i],
                         reasons.get(i, ""),
-                        [s for s in by_id[i].required_skills if s in slots.skills],
+                        [s for s in (by_id[i].required_skills or []) if s in slots.skills],
                     )
                     for i in selected
                 ]

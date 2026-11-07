@@ -11,5 +11,5 @@ def keyword_search(db: Session, skills: list[str], f: SearchFilters, k: int = 20
         return []
     stmt = apply_filters(select(Job).where(Job.required_skills.overlap(skills)), f)
     wanted = set(skills)
-    hits = [Hit(j.id, float(len(wanted & set(j.required_skills)))) for j in db.scalars(stmt)]
+    hits = [Hit(j.id, float(len(wanted & set(j.required_skills or [])))) for j in db.scalars(stmt)]
     return sorted(hits, key=lambda h: (-h.score, h.job_id))[:k]

@@ -46,6 +46,19 @@ test("budget partial is visible even with zero failures", () => {
   expect(screen.getByRole("button", {name:/상세 수집/}).querySelector(".state-dot")).toHaveClass("partial");
 });
 
+test("parse node displays body status counts", () => {
+  media(false);
+  const data = {...overview, steps:overview.steps.map(s => s.step === "parse" ? {
+    ...s, meta:{body_status:{text:17, ocr:1, image_blocked:5, empty:0}},
+  } : s)};
+  render(<PipelineGraph overview={data} selected="parse" onSelect={() => {}}/>);
+  const node = screen.getByRole("button", {name:/파싱·OCR/});
+  expect(node).toHaveTextContent("텍스트 17");
+  expect(node).toHaveTextContent("OCR 1");
+  expect(node).toHaveTextContent("이미지 차단 5");
+  expect(node).toHaveTextContent("빈 본문 0");
+});
+
 test.each([[10, 4, 5, "80%"], [10, 0, 10, "100%"]])("unchanged is separate from skipped and pass-rate denominator", (input, output, unchanged, rate) => {
   media(false);
   const data = {...overview, steps: overview.steps.map(s => s.step === "crawl" ? {

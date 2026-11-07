@@ -28,3 +28,10 @@ test("상시채용 shows 상시 and save toggles", async () => {
   await user.click(screen.getByRole("button", { name: "저장 취소" }));
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "unsave" }));
 });
+
+test.each(["image_blocked", "empty"] as const)("missing body %s shows notice and source link", status => {
+  vi.spyOn(api, "postEvent").mockResolvedValue();
+  render(<JobCard job={{...job, body_status:status}}/>);
+  expect(screen.getByText("본문이 이미지로만 제공돼요 — 원문에서 확인해 주세요")).toBeInTheDocument();
+  expect(screen.getByRole("link", {name:/원문 보기/})).toHaveAttribute("href",job.source_url);
+});

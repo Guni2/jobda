@@ -1,3 +1,5 @@
+import re
+from datetime import date
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -39,6 +41,20 @@ def refine_one(
             )
             cost += result.cost_usd
             checked = JobPostingLLM.model_validate(result.value.model_dump())
+            if not (parsed.fields.get("body", "").strip() or (parsed.text_from_ocr or "").strip()):
+                # Enforce the missing-body rule even if an adapter invents information.
+                data = dict.fromkeys(checked.model_dump())
+                data.update(company=parsed.fields.get("company", checked.company),
+                            title=parsed.fields.get("title", checked.title),
+                            location_text=parsed.fields.get("location") or None)
+                match = re.search(r"(\d{4})[./-]\s*(\d{1,2})[./-]\s*(\d{1,2})",
+                                  parsed.fields.get("deadline", ""))
+                if match:
+                    try:
+                        data["deadline"] = date(*(int(v) for v in match.groups())).isoformat()
+                    except ValueError:
+                        pass
+                checked = JobPostingLLM.model_validate(data)
             return to_domain(checked), cost
         except ValidationError as exc:
             if attempt == max_retries:
@@ -74,6 +90,9 @@ def refine_step(db: Session, run: PipelineRun, deps: "Deps") -> "StepResult":
                 setattr(job, key, value)
             job.location_sido, job.location_sigungu = regions.normalize(posting.location_text or "")
             job.source_url, job.refine_model = raw.url, tracked.model
+            job.body_status = (parsed.meta or {}).get("body_status") or (
+                "text" if parsed.fields.get("body", "").strip()
+                else "ocr" if (parsed.text_from_ocr or "").strip() else "empty")
             job.refine_prompt_version, job.content_hash = "v1", parsed.norm_text_hash
             raw.status, raw.error = "refined", None
             result.out_count += 1

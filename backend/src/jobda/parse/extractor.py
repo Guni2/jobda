@@ -1,7 +1,7 @@
 from jobda.crawl.xpath import apply_xpath
 
 REQUIRED_FIELDS = ("company", "title")
-TEXT_FIELDS = ("company", "title", "posted_at", "deadline", "body")
+TEXT_FIELDS = ("company", "title", "location", "posted_at", "deadline", "body")
 
 
 def extract_fields(

@@ -10,6 +10,10 @@ const subscribe = (listener: () => void) => {
   return () => query.removeEventListener("change", listener);
 };
 function metaLine(s: StepView) {
+  if (s.step === "parse" && s.meta.body_status) {
+    const counts = s.meta.body_status as Record<string, number>;
+    return `텍스트 ${counts.text ?? 0} · OCR ${counts.ocr ?? 0} · 이미지 차단 ${counts.image_blocked ?? 0} · 빈 본문 ${counts.empty ?? 0}`;
+  }
   if (s.step === "crawl" && s.status !== "waiting") return `변경 없음 ${s.meta.unchanged ?? 0} · 실패 ${s.failed_count} · 건너뜀 ${s.skipped_count}`;
   if (s.step === "dedup") return `중복 제외 ${s.skipped_count}건`;
   if (s.step === "index") return `청크 ${s.meta.chunks ?? 0}개`;

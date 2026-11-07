@@ -3,6 +3,7 @@ from hashlib import sha1
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import select
 
 from jobda.config import Settings
@@ -102,3 +103,24 @@ def test_easyocr_adapter(monkeypatch):
     result = EasyOCREngine().extract(b"image")
     assert result.text == "백엔드\n개발자"
     assert result.confidence == .9
+
+
+@pytest.mark.parametrize(("body", "images", "saved", "ocr", "status"), [
+    ("본문", True, True, "OCR", "text"),
+    ("", True, True, "OCR", "ocr"),
+    ("", True, False, "", "image_blocked"),
+    ("", False, False, "", "empty"),
+    ("", True, True, "", "empty"),
+])
+def test_body_status_is_saved_and_counted(db, tmp_path, body, images, saved, ocr, status):
+    html = '<div class="company">A</div><h1>개발자</h1><div class="body">' + body
+    html += '<img src="https://forbidden.example/body.png">' if images else ""
+    html += '</div>'
+    raw, run, deps = setup_raw(db, tmp_path, html)
+    raw.image_paths = raw.image_paths if saved else []
+    deps.ocr = FakeOCR({sha1(b"image").hexdigest(): ocr})
+    result = parse_step(db, run, deps)
+    parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
+    assert parsed.meta["body_status"] == status
+    assert result.meta["body_status"][status] == 1
+    assert result.out_count == 1

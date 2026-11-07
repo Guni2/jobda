@@ -71,7 +71,12 @@ def step_views(rows: list[PipelineStepRun]) -> list[StepView]:
                     elif isinstance(value, (int, float)):
                         view.meta[key] = view.meta.get(key, 0) + value
                     elif isinstance(value, dict):
-                        view.meta.setdefault(key, {}).update(value)
+                        if key == "body_status":
+                            counts = view.meta.setdefault(key, {})
+                            for status, count in value.items():
+                                counts[status] = counts.get(status, 0) + count
+                        else:
+                            view.meta.setdefault(key, {}).update(value)
                     else:
                         view.meta[key] = value
         views.append(view)

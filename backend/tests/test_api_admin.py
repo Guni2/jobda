@@ -186,3 +186,14 @@ def test_budget_partial_survives_daily_aggregation(client, db):
     assert data["status"] == "partial"
     assert data["meta"]["budget_exhausted"] is True
     assert data["failed_count"] == 0
+
+
+def test_body_status_counts_are_summed(client, db):
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    for counts in ({"text":2, "ocr":1, "image_blocked":1}, {"text":3, "empty":1}):
+        db.add(PipelineStepRun(run_id=run.id, step="parse", meta={"body_status":counts}))
+    db.flush()
+    step = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][1]
+    assert step["meta"]["body_status"] == {"text":5, "ocr":1, "image_blocked":1, "empty":1}

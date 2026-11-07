@@ -1,5 +1,6 @@
 import type { ChatResponse, JobCard as Job } from "@/lib/types";
 export const job: Job = {
+  body_status:"text",
   id: 1, company: "테스트 회사", title: "백엔드 개발자", location: "서울 강남구", career_label: "신입",
   employment_type: "정규직", deadline: null, d_day: null, skills: ["Python", "SQL"], matched_skills: ["Python"],
   reason: "Python 기술이 일치해요.", source_url: "https://example.org/job/1",

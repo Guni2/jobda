@@ -46,7 +46,7 @@ def test_retry_then_success():
         calls.append(u)
         return posting(career_type="인턴") if len(calls) == 1 else posting()
 
-    job, cost = refine_one(FakeLLM(handler), ParsedPosting(fields={}, text_from_ocr=""))
+    job, cost = refine_one(FakeLLM(handler), ParsedPosting(fields={"body": "신입"}, text_from_ocr=""))
     assert job.career_type == "신입"
     assert cost == 0
     assert len(calls) == 2
@@ -65,7 +65,8 @@ def setup(db, llm):
     run = PipelineRun()
     db.add_all([raw, run])
     db.flush()
-    db.add(ParsedPosting(raw_id=raw.id, fields={"company": "A", "title": "개발자"}, norm_text_hash="h"))
+    db.add(ParsedPosting(raw_id=raw.id, fields={"company": "A", "title": "개발자", "body": "서울 강남구"},
+                         norm_text_hash="h"))
     db.flush()
     return raw, run, Deps(Settings(database_url="postgresql+psycopg://x/y"), None, None, llm, None)
 
@@ -98,3 +99,29 @@ def test_retry_exhausted():
         refine_one(
             FakeLLM(lambda *a: posting(career_type="인턴")), ParsedPosting(fields={}, text_from_ocr="")
         )
+
+
+@pytest.mark.parametrize("status", ["image_blocked", "empty"])
+def test_missing_body_refines_only_metadata_and_nulls_invented_fields(db, status):
+    from datetime import date
+
+    calls = []
+    def handler(system, user, schema):
+        calls.append(system)
+        return posting(company="invented", title="invented", location_text="부산", deadline="2099-01-01")
+    raw, run, deps = setup(db, FakeLLM(handler))
+    parsed = db.scalar(select(ParsedPosting).where(ParsedPosting.raw_id == raw.id))
+    parsed.fields = {"company":"A", "title":"개발자", "location":"서울 강남구",
+                     "deadline":"2026.12.31", "body":""}
+    parsed.meta = {"body_status":status}
+    result = refine_step(db, run, deps)
+    assert result.out_count == 1
+    job = db.scalar(select(Job).where(Job.raw_id == raw.id))
+    assert (job.company, job.title, job.location_sido, job.deadline) == (
+        "A", "개발자", "서울", date(2026, 12, 31))
+    assert job.body_status == status
+    for name in ("job_category", "career_type", "career_min", "career_max", "education", "employment_type",
+                 "salary_text", "required_skills", "preferred_skills", "responsibilities",
+                 "requirements", "preferences"):
+        assert getattr(job, name) is None, name
+    assert "본문이 없으면" in calls[0] and "null" in calls[0]
