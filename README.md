@@ -32,18 +32,56 @@ npm run dev
 
 `seed --fixtures`는 별도 합성 시드와 저장된 HTML을 선택하고 `data/.fixture-mode`로 후속 CLI·관리자 실행에서도 Fake 브라우저를 유지합니다. 이 모드의 실행은 실사이트를 요청하지 않습니다. 캐시도 실제 수집용 `data/raw/`와 분리됩니다.
 
-`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **실제 두 사이트는 `enabled=true`입니다.** 기본 3초 간격·사이트별 실행당 100요청 한도를 유지합니다.
+`jobda seed`는 실제 시드를 적용하고 fixture 모드를 해제합니다. **잡코리아만 활성이고 사람인은 헤드리스 접속 불가 사유와 함께 비활성입니다.** XPath·이미지 호스트 설정은 보존합니다. 기본 3초 간격·사이트별 실행당 100요청 한도를 유지합니다. 워커는 `manual` 프로필이므로 `docker compose up -d`는 DB·API만 시작하고, 수집은 명시적인 `docker compose run --rm worker ...`에서 실행합니다.
 
 ```powershell
 cd backend
 uv run jobda seed
-uv run jobda pattern-test --site saramin --save
 uv run jobda pattern-test --site jobkorea --save
 uv run jobda crawl --site all
 uv run jobda run --steps parse,dedup
 ```
 
 `pattern-test`는 첫 페이지 전체의 공고별·필드별 표와 요약을 출력합니다. 원본·파싱·실행 테이블에는 쓰지 않고 캐시만 사용합니다. `--save`를 붙이면 활성 상세 패턴의 `last_test`에 요약만 저장합니다. 수집과 테스트는 브라우저 하나로 순서대로 실행하세요. 실제 이미지 OCR에는 `OCR_ENGINE=easyocr`와 `ml` extra가 필요합니다. `parse,dedup`은 OpenAI 정제를 호출하지 않습니다.
+
+## 실제 OpenAI 키를 넣고 실행하는 방법
+
+저장소 루트의 Git 제외 `.env`를 로컬에서 편집하세요. `OPENAI_API_KEY`에 본인 키를 입력합니다. 아래에는 키 값을 싣지 않았습니다. 키는 백엔드에서만 사용하며 `web/`이나 `NEXT_PUBLIC_*`에 넣지 않습니다. 환경변수 사용은 [OpenAI 공식 Quickstart](https://developers.openai.com/api/docs/quickstart/)를 참고하세요.
+
+```dotenv
+OPENAI_API_KEY=
+LLM_PROVIDER=openai
+EMBEDDER=bge-m3
+DAILY_LLM_BUDGET_USD=2.0
+```
+
+기본 모델은 `config.py`의 `gpt-4o`이며 `OPENAI_MODEL`로 변경할 수 있습니다. 사용 가능한 모델과 실제 단가를 확인한 뒤 `OPENAI_PRICE_IN_PER_MTOK`, `OPENAI_PRICE_OUT_PER_MTOK`를 맞추세요. 예상 정제 비용은 `(입력 토큰 × 입력 단가 + 출력 토큰 × 출력 단가) / 1,000,000`이고 검증 재시도도 추가 호출입니다. `DAILY_LLM_BUDGET_USD`는 현재 저장된 일일 비용에 따라 **채팅 답변 생성**을 제한합니다. 라우팅·조건 추출·배치 refine 및 동시 요청의 비용 예약/강제 중단은 아직 지원하지 않으므로 파이프라인의 엄격한 지출 한도로 간주하지 마세요. 이번 Fake 실행 비용은 $0이며 실제 예상 비용을 측정한 결과는 아닙니다.
+
+이미 `parsed` 상태인 실제 공고는 아래 명령으로 정제·적재합니다. 새로 크롤링하지 않습니다. 로컬 bge-m3는 첫 실행 시 모델 다운로드와 CPU/RAM·디스크가 필요하며 이 환경의 실모델 검증은 남아 있습니다.
+
+```powershell
+# 저장소 루트. 위 .env 편집을 먼저 완료하세요.
+docker compose build worker api
+docker compose run --rm worker uv run --extra ml alembic upgrade head
+docker compose run --rm worker uv run --extra ml jobda run --steps refine,index
+docker compose run --rm worker uv run --extra ml jobda faq load
+docker compose up -d api
+```
+
+이번 DB의 실제 잡코리아 23건은 Fake로 이미 `indexed` 상태라 위 정제 명령의 입력이 0건일 수 있습니다. 실모델로 다시 검수할 때만 다음 SQL로 **해당 사이트의 실제 숫자 ID 공고 중 Fake 정제분**을 `parsed`로 되돌린 뒤 위 `refine,index`를 실행하세요. HTML·OCR·해시·공고 ID는 보존하며 정제 결과·청크는 다음 실행에서 갱신됩니다. 다른 임베딩과의 혼합을 피하려면 FAQ도 위 명령으로 다시 임베딩하세요.
+
+```powershell
+@'
+UPDATE raw_postings
+SET status = 'parsed'
+WHERE status = 'indexed'
+  AND site_id = (SELECT id FROM sites WHERE base_domain = 'www.jobkorea.co.kr')
+  AND source_id ~ '^[0-9]{8,}$'
+  AND id IN (SELECT raw_id FROM jobs WHERE refine_model = 'fake');
+'@ | docker compose exec -T db psql -U jobda -d jobda
+```
+
+2026-11-07 실데이터 Fake 검증: 기존 잡코리아 23건 → refine 23건 → index 23건(57청크), 실패 0건. 본문 상태는 `text=17`, `ocr=0`, `image_blocked=6`, `empty=0`입니다. 이미지 차단 6건은 회사·제목·지역·마감 메타데이터만 사용하고 본문 기반 필드를 null로 저장합니다. Fake 결과는 처리 경로 검증용이며 정제 품질·추천 정확도 평가가 아닙니다.
 
 ## 검증
 
@@ -76,9 +114,9 @@ docker compose run --rm -e OCR_ENGINE=easyocr worker uv run --extra ml pytest te
 
 2026-11-06에 두 robots.txt의 `User-agent: *` 기준으로 공개 검색 목록·상세 경로가 허용됨을 확인했습니다. 로그인·계정 경로 및 별도 AI 봇 차단 규칙도 있으므로 허용을 사이트 전체 또는 다른 UA에 일반화하지 않습니다. 403/429·캡차·차단 우회는 구현하지 않았습니다.
 
-- 사람인: 본문 `.user_content` 렌더링 대기와 `www.saraminimage.co.kr` 이미지 허용 목록을 설정했습니다. 이번 실제 브라우저는 `ERR_ABORTED`/`ERR_EMPTY_RESPONSE`로 정상 DOM을 받지 못해 전체 성공률을 측정하지 못했습니다. 우회하지 않았습니다.
+- 사람인: `ERR_ABORTED`/`ERR_EMPTY_RESPONSE`로 정상 DOM을 받지 못해 2026-11-07 비활성화했습니다. 패턴과 이미지 호스트는 보존하며 접속 실패를 우회하지 않습니다.
 - 잡코리아: 실제 첫 페이지 23건의 회사·제목·접수기간 100%, 본문 텍스트 73.91%, 이미지 XPath 91.30%. iframe 문서에 본문 XPath를 적용합니다. 이미지형 본문 6건 때문에 텍스트 90% 기준은 미달입니다. `file1`·`file2.jobkorea.co.kr`의 robots `Disallow: /`를 지켜 이미지를 건너뜁니다.
-- 실제 수집 raw 23건·parsed 23건·duplicate 0건. 기존 합성 데이터와 별도 집계했습니다. EasyOCR 실행도 확인했으며 OpenAI 정제는 실행하지 않았습니다.
+- 실제 수집 raw 23건·parsed 23건·duplicate 0건. 기존 합성 데이터와 별도 집계했습니다. EasyOCR 실행 및 실데이터 Fake refine/index를 확인했으며 실제 OpenAI 정제는 실행하지 않았습니다. 캐시 robots는 요청 예산·간격을 소비하지 않고, 예산 소진은 partial로 기록합니다. 자동 font/media는 차단하며 script/style/xhr/fetch는 렌더링에 사용하고 명시적 수집 예산에서 제외합니다.
 - 두 사이트의 `posted_at` XPath는 현재 화면의 **접수 시작일**입니다. 게시 등록일과 같은 의미인지 검토가 필요합니다.
 - 실제 OpenAI 키·bge-m3를 사용한 실사이트 `run-all`은 실행하지 않았습니다.
 - 지역 별칭 50개는 검토용 초안이며, FAQ 예시 5개 검토와 나머지 15~25개 작성이 필요합니다.

@@ -1,3 +1,89 @@
+# 잡다 slice1 마무리 — 2026-11-07 F~I
+
+브랜치: `feat/jobda-slice1`. 이 섹션이 최신 상태이며 아래 A~E 및 Task 1~21은 과거 기록이다.
+
+**결과:** 사람인 비활성 사유·관리 화면, robots 네트워크 요청 집계, 예산 소진 partial, 본문 상태 및 null 보호를 구현했다. 기존 잡코리아 실데이터 23건을 Fake refine/index로 처리했다. 실제 OpenAI 키와 bge-m3는 사용하지 않았다. 원본·비밀값은 커밋하지 않았다.
+
+**실행 중 지시 위반/제약:** 첫 `docker compose up -d`가 구버전 워커의 기본 `run-all`까지 자동 시작했다. 이를 사전에 확인하지 못했다. run=9에 사람인 `DomainNotAllowed` 1건(접속 시도), 잡코리아 목록 23건 중 변경 없음 22건·재처리 1건, 신규 raw 0건이 기록됐다. 사람인 재시도 금지 및 새 크롤링 금지 조건을 전체 세션에서 충족했다고 주장하지 않는다. 우회는 하지 않았다. 이미 종료된 실행과 결과를 삭제하지 않았고 이후에는 수집을 실행하지 않았다. 재발 방지로 worker를 `manual` 프로필로 옮겼다. 실패 테스트 → 프로필 추가 → `docker compose config --services`가 db/api만 출력함을 확인했다.
+
+## F~I 커밋
+
+| 작업 | 커밋 | 내용 |
+| --- | --- | --- |
+| F | `7c8fd83` | 사람인 enabled=false, disabled_reason·0004, 시드 upsert·사이트 편집·관제 비활성 구분 |
+| G | `995832b` | 캐시 robots 슬롯/간격 제외, 실제 요청만 계산, budget_exhausted=true·partial, 자동 font/media 차단 |
+| H | `6598c8e` | parsed.meta.body_status·0005, 본문 필드 null, 카드/상세 API 안내, 관제 상태별 합계 |
+| I | 이 섹션을 포함한 `docs: slice1 wrap-up report` 최종 커밋 | 기존 23건 Fake 검증, README 실행 안내, 워커 자동 수집 방지, 최종 리뷰 호환성 수정·회귀 테스트. 해시는 Git 및 최종 답변에 기재 |
+
+## 실데이터 Fake 실행
+
+대상은 site_id=2, 기존 run_id=6/9의 raw 23건이다. 합성 공고 6건을 제외했다. 시작 시 구버전 run=9가 이미 Fake 정제·적재했으므로 이 23건만 `parsed`로 되돌려 H 규칙으로 다시 정제했다. 공고 ID와 청크의 job_id 연결, HTML·OCR 텍스트·정규화 해시를 보존했다. 재색인 시 해당 공고의 청크는 교체된다.
+
+```powershell
+# backend, 이번 검증은 프로세스 환경변수로만 지정
+$env:LLM_PROVIDER='fake'
+$env:EMBEDDER='fake'
+$env:OCR_ENGINE='fake'
+uv run jobda run --steps refine,index
+```
+
+| 실행 | 단계 | 입력 → 출력 | 실패 / 건너뜀 | 비고 |
+| --- | --- | --- | --- | --- |
+| 과거 run=6 | crawl | 23 → 23 | 사람인 1 / 0 | 11-06 수집 기록, 이번 의도한 I 실행에서 재수집하지 않음 |
+| 과거 run=7 | parse / dedup | 각각 23 → 23 | 각각 0 / 0 | EasyOCR 저장 결과 재사용 |
+| run=10 | 본문 상태 보정(parse 기록) | 23 → 23 | 0 / 0 | 저장 HTML·OCR만 조회, 재파싱·OCR·네트워크 요청 없음; meta.cached_body_status_only=true |
+| run=11 | refine | 23 → 23 | 0 / 0 | Fake, 비용 $0 |
+| run=11 | index | 23 → 23 | 0 / 0 | Fake, 57청크 |
+
+| body_status | parsed | jobs |
+| --- | ---: | ---: |
+| text | 17 | 17 |
+| ocr | 0 | 0 |
+| image_blocked | 6 | 6 |
+| empty | 0 | 0 |
+
+`text`는 본문 텍스트가 있는 경우의 우선 상태다. OCR을 일부 보조 사용한 텍스트 공고도 text로 센다. 따라서 ocr=0이 과거 EasyOCR 미실행을 뜻하지 않는다. image_blocked 6건은 원문 메타데이터만 유지하고 직무·경력·학력·고용형태·급여·필수/우대 스킬·업무·자격·우대 문장을 모두 SQL NULL로 저장했다. 실데이터 Fake는 처리 경로 검증이며 정제 정확도나 추천 품질의 실측이 아니다.
+
+관제는 날짜별 실행량 합계이므로 run=9/10/11 재처리를 포함한 일일 refine/index 합계는 각각 46건이며 고유 실공고 수는 23건이다. run=10의 parse 수치는 본문 상태 보정 23건으로 OCR 신규 처리량과 구분한다. run=9의 실패도 삭제하지 않았으므로 오늘 crawl은 partial로 표시되며, 현재 비활성 사람인은 별도 비활성 사유로 보인다. 과거 실패는 비활성화만으로 소급 삭제하지 않는다.
+
+## 검증
+
+| 작업 | 백엔드 pytest | 프론트 Vitest | ruff / mypy / ESLint / build |
+| --- | --- | --- | --- |
+| F | 121 통과 / 0 실패 | 13 통과 / 0 실패 | 모두 통과 |
+| G | 127 통과 / 0 실패 | 14 통과 / 0 실패 | 모두 통과 |
+| H | 136 통과 / 0 실패 | 17 통과 / 0 실패 | 모두 통과 |
+| I 최종 | 145 통과 / 0 실패 | 17 통과 / 0 실패 | 모두 통과 (mypy 51 소스 파일) |
+
+지정 `TEST_DATABASE_URL=postgresql+psycopg://jobda:jobda@localhost:5432/jobda_test`로 실행했다. 기본 live 3개는 deselected이며 외부 사이트 live 재검증은 하지 않는다. 각 기능은 실패를 먼저 확인했다(F 백엔드 3/프론트 2, G 백엔드 4, H 백엔드 9/프론트 3). 기존 동작 유지 검증인 비활성 사이트 건너뛰기와 partial UI는 통과 테스트로 확인했다. I의 워커 자동 실행 회귀 테스트도 `profiles` 누락으로 실패한 뒤 통과했다. Alembic 0004·0005를 개발/테스트 DB에 정상 적용했다.
+
+읽기 전용 최종 리뷰의 중요 지적 2건을 수정했다. 과거 budget_exhausted dict와 신규 bool 혼합 집계가 API 예외/잘못된 형식을 만들던 문제를 순서·true/false 조합 8개 실패 테스트로 재현한 뒤 boolean OR·별도 사이트별 OR로 정규화했다. 호스트 Compose 설정 테스트가 backend-only 이미지에서 파일 미존재로 실패하는 문제도 실제 Docker에서 재현하고 호스트 파일이 없는 이미지에서만 명시적으로 skip하게 했다(호스트 검증은 통과). 보류한 minor는 없다.
+
+API·worker 이미지를 갱신하고 API만 재시작했다. 실제 로컬 HTTP overview와 `/api/jobs/10`에서 5단계가 모두 waiting 이외 상태이고, 비활성 사유·image_blocked·빈 스킬 목록·원문 URL이 응답되는 것을 확인했다. image_blocked 6건 모두 본문 기반 필드 SQL NULL임을 DB 조회로 확인했다. 호스트 테스트는 skip 0, live 3 deselected; backend-only 이미지의 호스트 Compose 테스트는 1 skipped / 0 failed다.
+
+## 판단: 무엇을 왜
+
+1. 사용자 지정 checkout·브랜치에서 계속했다. 별도 worktree·재승인으로 중단하지 않았다.
+2. step 상태는 기존 pipeline_step_runs.meta.status에 success/partial로 남기고 실행 상태·API·UI에 반영했다. 별도 상태 컬럼 마이그레이션을 늘리지 않았다. 과거 budget_exhausted 사이트별 dict도 API가 해석한다. 새 기록은 boolean과 budget_exhausted_by_site를 분리한다.
+3. 자동 font/media는 렌더링에 필요 없어 CDP Fetch에서 차단한다. script/stylesheet/xhr/fetch는 공개 DOM 렌더링에 필요해 허용하며 명시적 수집 요청 100회 예산에는 넣지 않는다. 이 한도는 브라우저 전체 네트워크 요청 수가 아니다. 사용자 지시의 예외 범위이며 향후 모든 자동 요청에 robots·예산을 적용하는 과제와 구분한다.
+4. 기존 본문·스킬 컬럼은 NOT NULL이라 “알 수 없음”을 정확히 저장할 수 없었다. 0005로 nullable로 변경하고 parsed.meta 및 jobs.body_status를 추가했다. 검색·청킹·카드가 null을 안전하게 처리한다. 불명 값을 임의 문자열로 바꾸지 않으므로 NULL 데이터가 있는 0005 downgrade는 PostgreSQL이 거부한다.
+5. body_status는 텍스트→OCR→소스 이미지는 있으나 저장 이미지 없음(image_blocked)→empty 순서로 분류한다. 실제 6건은 이전에 확인한 CDN robots·허용 목록 제약과 일치한다. 이미지 다운로드 오류를 세분화한 원인 이력은 현재 raw에 없으므로 상태는 본문 확보 여부를 나타내며 개별 이미지의 HTTP 오류 원인 분류를 대신하지 않는다.
+6. 저장된 23건을 OCR 재실행 없이 보정했다. Docker `/app/data` 경로와 Windows 저장 경로를 로컬 data로 해석해 읽었고 HTML·OCR·해시를 덮어쓰지 않았다. run=10 메타데이터에 보정 작업임을 명시했다.
+7. 자동 run-all 사고의 원인은 Compose 기본 서비스에 부작용 있는 일회성 worker가 포함된 점이다. worker manual 프로필로 최소 변경했고 `compose run worker`는 계속 지원한다. run=9를 보존해 의도하지 않은 시도를 숨기지 않는다.
+8. README의 DAILY_LLM_BUDGET_USD는 실제 코드가 제공하는 채팅 답변 제한 범위를 설명한다. 배치 refine의 엄격한 강제 지출 한도를 구현했다고 주장하지 않는다. 실제 키·단가·모델 검증은 사용자 단계로 남긴다.
+9. 최종 리뷰에서 검토 후 유지한 동작: empty에도 사용자가 지정한 동일 이미지 본문 안내 문구를 사용한다. 텍스트 우선 상태 정의를 유지하며 경력 등 알 수 없는 값은 필터 조건을 충족한다고 추측하지 않는다. NULL 본문 필드는 검색·청킹·카드에서 안전하게 처리한다. 사람인 패턴·호스트 보존과 브라우저 생성 전 비활성 제외를 유지한다. 리뷰는 읽기 전용이므로 실키/bge-m3·외부 사이트·DB 실측 자체는 별도로 보증하지 않으며 위 실제 DB/HTTP/테스트 증거는 구현자가 확인했다.
+10. 중요 리뷰 수정은 최종 I 커밋에 포함한다. 새 형식만 처리하는 대신 과거 실행도 정상 조회하게 하며 집계 meta.status도 주 상태와 일치시킨다. Compose 회귀 테스트는 호스트 checkout에서만 설정 파일을 읽고 backend-only 이미지에는 설정 파일을 추가 복사하지 않는다. 필요 없는 배포 파일을 이미지에 넣지 않으면서 테스트 이식성을 지킨다.
+
+## 남은 TODO·사용자 확인
+
+- 실제 OpenAI 키로 정제 결과를 검수하고 bge-m3로 재색인·FAQ 임베딩·추천 품질을 확인해야 한다. Fake indexed 상태의 실제 잡코리아 공고만 되돌리는 SQL과 실행 명령을 README에 제공했다. 키 입력·실제 과금 실행은 이번 범위에서 수행하지 않았다.
+- 잡코리아 이미지형 본문 6건은 원문 링크로 확인해야 한다. robots를 완화해 OCR 자료를 받지 않는다. 본문 텍스트 73.91% 및 전체 OCR 충실도 미검증은 유지한다.
+- 사람인은 비활성으로 유지한다. 이번 세션의 의도치 않은 run=9 접속 시도는 위 제약 항목으로 명시하며 향후 재시도·우회를 작업에 포함하지 않는다.
+- `posted_at=접수 시작일` 의미, 지역 별칭 초안 50개, FAQ 추가 작성 및 평가 라벨은 사용자 검토/작성 항목이다.
+- 배치 refine 비용 가드·동시 비용 예약, 자동 렌더링 리소스 전반의 네트워크 정책, 공개 인증·배포 검수는 후속 범위다. 이번에 공개 배포·push/merge는 하지 않았다.
+
+---
+
 # 잡다 실제 수집 실행 보고서 — 2026-11-06 A~E
 
 브랜치: `feat/jobda-slice1`. 아래가 **이번 실행의 최종 상태**다. 하단의 이전 보고서는 과거 Task 1~21 기록이다.

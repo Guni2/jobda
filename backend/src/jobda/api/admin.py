@@ -65,7 +65,12 @@ def step_views(rows: list[PipelineStepRun]) -> list[StepView]:
                 ) else "done"
             )
             for row in matching:
-                for key, value in row.meta.items():
+                metadata = dict(row.meta)
+                legacy_budget = metadata.get("budget_exhausted")
+                if isinstance(legacy_budget, dict):
+                    metadata["budget_exhausted"] = any(legacy_budget.values())
+                    metadata["budget_exhausted_by_site"] = legacy_budget
+                for key, value in metadata.items():
                     if isinstance(value, bool):
                         view.meta[key] = view.meta.get(key, False) or value
                     elif isinstance(value, (int, float)):
@@ -75,10 +80,15 @@ def step_views(rows: list[PipelineStepRun]) -> list[StepView]:
                             counts = view.meta.setdefault(key, {})
                             for status, count in value.items():
                                 counts[status] = counts.get(status, 0) + count
+                        elif key == "budget_exhausted_by_site":
+                            by_site = view.meta.setdefault(key, {})
+                            for site, exhausted in value.items():
+                                by_site[site] = by_site.get(site, False) or exhausted
                         else:
                             view.meta.setdefault(key, {}).update(value)
                     else:
                         view.meta[key] = value
+            view.meta["status"] = "partial" if view.status == "partial" else "success"
         views.append(view)
     return views
 

@@ -1,4 +1,5 @@
 
+import pytest
 from sqlalchemy import select
 
 from jobda.api import admin
@@ -197,3 +198,28 @@ def test_body_status_counts_are_summed(client, db):
     db.flush()
     step = client.get("/api/admin/overview", headers=HEADERS).json()["steps"][1]
     assert step["meta"]["body_status"] == {"text":5, "ocr":1, "image_blocked":1, "empty":1}
+
+
+@pytest.mark.parametrize("legacy_exhausted", [False, True])
+@pytest.mark.parametrize("new_exhausted", [False, True])
+@pytest.mark.parametrize("legacy_first", [False, True])
+def test_legacy_and_boolean_budget_metadata_mix(client, db, legacy_exhausted, new_exhausted, legacy_first):
+    run = PipelineRun()
+    db.add(run)
+    db.flush()
+    metas = [
+        {"budget_exhausted":{"legacy":legacy_exhausted}},
+        {"budget_exhausted":new_exhausted, "budget_exhausted_by_site":{"new":new_exhausted},
+         "status":"partial" if new_exhausted else "success"},
+    ]
+    if not legacy_first:
+        metas.reverse()
+    for meta in metas:
+        db.add(PipelineStepRun(run_id=run.id, step="crawl", in_count=1, out_count=1, meta=meta))
+    db.flush()
+    data = client.get(f"/api/admin/runs/{run.id}", headers=HEADERS).json()["steps"][0]
+    exhausted = legacy_exhausted or new_exhausted
+    assert data["meta"]["budget_exhausted"] is exhausted
+    assert data["meta"]["budget_exhausted_by_site"] == {"legacy":legacy_exhausted,"new":new_exhausted}
+    assert data["status"] == ("partial" if exhausted else "done")
+    assert data["meta"]["status"] == ("partial" if exhausted else "success")
