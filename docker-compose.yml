@@ -1,12 +1,46 @@
+x-collection-files: &collection-files
+  - source: chat_slots
+    target: /app/backend/src/jobda/chat/slots.py
+  - source: chat_service
+    target: /app/backend/src/jobda/chat/service.py
+  - source: regions
+    target: /app/backend/src/jobda/refine/regions.py
+  - source: public_api
+    target: /app/backend/src/jobda/api/public.py
+  - source: reporting_api
+    target: /app/backend/src/jobda/api/admin.py
+  - source: collection_extractor
+    target: /app/backend/src/jobda/parse/extractor.py
+  - source: collection_schedule
+    target: /app/backend/src/jobda/pipeline/schedule.py
+  - source: collection_steps
+    target: /app/backend/src/jobda/pipeline/steps.py
+  - source: collection_crawler
+    target: /app/backend/src/jobda/crawl/crawler.py
+  - source: collection_documents
+    target: /app/backend/src/jobda/crawl/documents.py
+  - source: collection_runner
+    target: /app/backend/src/jobda/pipeline/runner.py
+  - source: saramin_client
+    target: /app/backend/src/jobda/crawl/saramin_api.py
+  - source: saramin_html
+    target: /app/backend/src/jobda/crawl/saramin_html.py
+  - source: live_sites
+    target: /app/backend/seeds/sites.json
+  - source: collection_cli
+    target: /app/backend/src/jobda/pipeline/cli.py
+  - source: collection_pattern_test
+    target: /app/backend/src/jobda/crawl/pattern_test.py
 services:
   db:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: jobda
       POSTGRES_PASSWORD: jobda
       POSTGRES_DB: jobda
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - jobda_db:/var/lib/postgresql/data
       - ./docker/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -17,6 +51,7 @@ services:
       retries: 10
   worker:
     profiles: [manual]
+    configs: *collection-files
     build:
       context: .
       dockerfile: docker/worker.Dockerfile
@@ -32,11 +67,12 @@ services:
       db:
         condition: service_healthy
   scheduler:
-    # Daily collection on the always-on home PC: waits until 06:00 KST, then run-all (first list page).
+    # Read up to three list pages per site, six times per day in Korea Standard Time.
     build:
       context: .
       dockerfile: docker/worker.Dockerfile
-    command: ["uv", "run", "--extra", "ml", "jobda", "schedule", "--at", "06:00"]
+    command: ["uv", "run", "--extra", "ml", "jobda", "schedule", "--at", "08:00,10:00,12:00,14:00,16:00,18:00", "--max-pages", "3"]
+    configs: *collection-files
     restart: unless-stopped
     shm_size: 1gb
     env_file: .env
@@ -44,6 +80,7 @@ services:
       DATABASE_URL: postgresql+psycopg://jobda:jobda@db:5432/jobda
       DATA_DIR: /app/data
       TZ: Asia/Seoul
+      CRAWL_CACHE_TTL_HOURS: "1"
     volumes:
       - ./data:/app/data
       - hf_cache:/root/.cache/huggingface
@@ -51,11 +88,13 @@ services:
       db:
         condition: service_healthy
   api:
+    configs: *collection-files
+    restart: unless-stopped
     build:
       context: .
       dockerfile: docker/api.Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${JOBDA_API_PORT:-8000}:8000"
     shm_size: 1gb
     env_file: .env
     environment:
@@ -67,6 +106,46 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  tunnel:
+    profiles: [cloudflare]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file: .env.tunnel
+    depends_on: [api]
+configs:
+  chat_slots:
+    file: ./backend/src/jobda/chat/slots.py
+  chat_service:
+    file: ./backend/src/jobda/chat/service.py
+  regions:
+    file: ./backend/src/jobda/refine/regions.py
+  public_api:
+    file: ./backend/src/jobda/api/public.py
+  reporting_api:
+    file: ./backend/src/jobda/api/admin.py
+  collection_extractor:
+    file: ./backend/src/jobda/parse/extractor.py
+  collection_cli:
+    file: ./backend/src/jobda/pipeline/cli.py
+  collection_pattern_test:
+    file: ./backend/src/jobda/crawl/pattern_test.py
+  saramin_html:
+    file: ./backend/src/jobda/crawl/saramin_html.py
+  live_sites:
+    file: ./backend/seeds/sites.json
+  collection_runner:
+    file: ./backend/src/jobda/pipeline/runner.py
+  saramin_client:
+    file: ./backend/src/jobda/crawl/saramin_api.py
+  collection_steps:
+    file: ./backend/src/jobda/pipeline/steps.py
+  collection_crawler:
+    file: ./backend/src/jobda/crawl/crawler.py
+  collection_documents:
+    file: ./backend/src/jobda/crawl/documents.py
+  collection_schedule:
+    file: ./backend/src/jobda/pipeline/schedule.py
 volumes:
   jobda_db:
   hf_cache:

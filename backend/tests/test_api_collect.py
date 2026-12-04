@@ -122,18 +122,18 @@ def test_api_parse_without_patterns_or_ocr(db, tmp_path):
     assert parsed.text_from_ocr == ""
 
 
-def test_real_seed_api_mode(db):
+def test_real_seed_crawl_mode(db):
     from jobda.crawl.crawler import load_seed_sites
 
     sites = load_seed_sites(db, Path("seeds/sites.json"))
     site = next(s for s in sites if s.name == "사람인")
-    assert site.fetch_mode == "api" and site.enabled and site.disabled_reason is None
+    assert site.fetch_mode == "crawl" and site.enabled and site.disabled_reason is None
     from jobda.api.schemas import SiteView
 
-    assert SiteView.model_validate(site).fetch_mode == "api"
+    assert SiteView.model_validate(site).fetch_mode == "crawl"
 
 
-def test_api_site_can_be_listed_and_edited_readonly_mode(client, db):
+def test_site_can_be_listed_and_edited_readonly_mode(client, db):
     from jobda.crawl.crawler import load_seed_sites
 
     load_seed_sites(db, Path("seeds/sites.json"))
@@ -142,10 +142,10 @@ def test_api_site_can_be_listed_and_edited_readonly_mode(client, db):
     assert response.status_code == 200
     site = next(s for s in response.json() if s["name"] == "사람인")
     site["request_delay_sec"] = 4
-    site["fetch_mode"] = "crawl"
+    site["fetch_mode"] = "api"
     updated = client.put(f"/api/admin/sites/{site['id']}", headers=headers, json=site)
     assert updated.status_code == 200
-    assert updated.json()["fetch_mode"] == "api"
+    assert updated.json()["fetch_mode"] == "crawl"
 
 
 def test_api_funnel_refine_index_and_quota_status(client, db, tmp_path):

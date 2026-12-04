@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Header, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -21,11 +21,12 @@ DB = Annotated[Session, Depends(get_db)]
 
 
 @router.post("/chat", response_model=ChatResponse)
-def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)]) -> ChatResponse:
+def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)],
+         x_question_actor: Annotated[str | None, Header()] = None) -> ChatResponse:
     try:
         result = service.handle(
             req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
-            seen_job_ids=req.seen_job_ids,
+            seen_job_ids=req.seen_job_ids, actor=x_question_actor,
         )
     except (LLMError, LLMRefusal, ValueError):
         raise HTTPException(
@@ -50,7 +51,8 @@ def _sse(event: str, data: object) -> str:
 
 @router.post("/chat/stream")
 def chat_stream(
-    req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)]
+    req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)],
+    x_question_actor: Annotated[str | None, Header()] = None,
 ) -> StreamingResponse:
     """Same as /chat, but answer text arrives as `delta` events and the cards in one `done` event."""
     events: queue.Queue[tuple[str, object] | None] = queue.Queue()
@@ -60,7 +62,7 @@ def chat_stream(
             result = service.handle(
                 req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
                 on_text=lambda piece: events.put(("delta", {"text": piece})),
-                seen_job_ids=req.seen_job_ids,
+                seen_job_ids=req.seen_job_ids, actor=x_question_actor,
             )
             events.put(("done", _response(result).model_dump(mode="json")))
         except (LLMError, LLMRefusal, ValueError):

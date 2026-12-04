@@ -83,6 +83,14 @@ class RegionNormalizer:
             return None, None  # same name in several sido: do not guess
         return None
 
+    def ambiguous_locations(self, text: str) -> list[tuple[str, str]]:
+        if not text or self.normalize(text) != (None, None):
+            return []
+        for name, targets in self.bare:
+            if len(targets) > 1 and re.search(r"(?<![가-힣])" + re.escape(name) + _BARE_END, text):
+                return sorted(targets, key=lambda t: (list(SIDO_NAMES.values()).index(t[0]), t[1]))
+        return []
+
     @classmethod
     def from_csv(cls, regions: Path, aliases: Path) -> "RegionNormalizer":
         def read(path: Path) -> list[dict[str, str]]:

@@ -11,6 +11,7 @@ from jobda.chat.budget import BudgetGuard
 from jobda.chat.faq import search_faq
 from jobda.chat.guard import filter_answer_ids
 from jobda.chat.router import Route, Router
+from jobda.chat.router.base import RouteDecision
 from jobda.chat.slots import Slots, extract_turn
 from jobda.db.models import ChatLog, Job
 from jobda.index.embedder import Embedder
@@ -35,7 +36,9 @@ class AnswerOut(BaseModel):
     reasons: list[ReasonOut]
 
 
-SERVICE_SCOPE = "IT 개발·데이터 직무 채용공고(잡코리아·사람인)"
+SERVICE_SCOPE = "사람인·잡코리아에서 수집한 전 직종 채용공고(서울 전 지역 우선 수집)"
+
+REGIONAL_NOTICE = "현재 잡다는 서울 전 지역 공고를 우선 수집하고 있어요. 다른 지역은 추천할 수 있는 공고가 적을 수 있어요."
 
 ANSWER_PROMPT = (
     "당신은 채용공고 추천 서비스 '잡다'의 상담원입니다. 제공된 공고만 근거로 추천하세요. "
@@ -67,8 +70,8 @@ ANSWER_PROMPT = (
     "요청 직무와 다른 직무의 공고를 대안으로 추천하지 마세요. "
     "맞는 공고가 없을 때는 위 목록 구성 대신 answer_text에 service_scope를 근거로 "
     "왜 없는지 한두 문장으로 솔직하게 설명하세요. 글머리표 목록은 쓰지 마세요. "
-    "마지막에는 service_scope 범위 안의 인접 IT 직무 등에 대한 제안 질문 하나만 쓰세요. "
-    "예: '프론트엔드나 UI 개발 같은 인접 IT 직무도 찾아드릴까요?' "
+    "마지막에는 요청 직무와 관련된 경력·고용형태 등 조건을 조정하는 질문 하나만 쓰세요. "
+    ""
     "모든 경우에 requested_conditions에 없는 지역을 제안하거나 언급하지 마세요. "
     "[reasons] 공고마다 한 문장으로, 사용자 조건과 맞는 점"
     "(예: 'Python을 쓰는 서울 구로구 경력직 공고예요')을 말하세요. 마크다운 금지."
@@ -124,7 +127,7 @@ class ChatService:
 
     def handle(
         self, session_id: str, message: str, history: list[dict[str, Any]], prev_slots: Slots | None,
-        on_text: TextSink | None = None, seen_job_ids: list[int] | None = None,
+        on_text: TextSink | None = None, seen_job_ids: list[int] | None = None, actor: str | None = None,
     ) -> ChatResult:
         streamed = [False]
 
@@ -135,20 +138,35 @@ class ChatService:
 
         started = time.monotonic()
         self.llm.cost, self.llm.latency = 0.0, 0
-        decision = self.router.route(message, history)
         slots = prev_slots or Slots()
+        reply = re.sub(r"(?:으로요|이요|에요|예요|요)?[.!?\s]*$", "", message.strip())
+        choices = self.regions.ambiguous_locations(slots.location or "")
+        matches = [f"{city} {district}" for city, district in choices
+                   if reply in (city, f"{city} {district}", city + "시")]
+        if len(matches) == 1:
+            decision = RouteDecision("recommend", 1.0, "region_choice", 0)
+            slots = slots.model_copy(update={"location": matches[0]})
+        else:
+            decision = self.router.route(message, history)
         cards: list[JobCardData] = []
         retrieved: list[int] = []
         times: dict[str, int] = {"route": decision.latency_ms}
+        notice = ""
         if decision.route == "recommend":
             t = time.monotonic()
-            slots, exclude_shown = extract_turn(self.llm, message, slots, history)
+            exclude_shown = False
+            if len(matches) != 1:
+                slots, exclude_shown = extract_turn(self.llm, message, slots, history)
             seen = set(seen_job_ids or []) if exclude_shown else set()
             times["slots"] = int((time.monotonic() - t) * 1000)
+            sido, sigungu = self.regions.normalize(slots.location or "")
+            if sido and sido != "서울":
+                notice = REGIONAL_NOTICE
+                if on_text is not None:
+                    on_text(notice + "\n\n")
             if not slots.is_searchable():
                 answer = "어떤 직무나 기술을 찾으시는지 알려주시면 맞는 공고를 찾아볼게요."
             else:
-                sido, sigungu = self.regions.normalize(slots.location or "")
                 filters = SearchFilters(sido, sigungu, slots.career_years, slots.employment_type)
                 t = time.monotonic()
                 hits = hybrid_search(
@@ -169,7 +187,12 @@ class ChatService:
                         answer = ("이번 조건에서 아직 보여드리지 않은 공고는 없어요. "
                                   "지역이나 기술 조건을 바꿔서 다시 찾아볼까요?")
                     elif slots.location and not (sido or sigungu):
-                        answer = "요청하신 지역을 확인하지 못했어요. 시도나 시군구 이름을 알려주세요."
+                        choices = self.regions.ambiguous_locations(slots.location)
+                        if choices:
+                            options = ", ".join(f"{city} {district}" for city, district in choices)
+                            answer = f"{options} 중 어느 지역에서 찾으세요?"
+                        else:
+                            answer = "요청하신 지역을 확인하지 못했어요. 시도나 시군구 이름을 알려주세요."
                     elif slots.location:
                         answer = (f"요청 조건에서 {slots.location} 지역이 일치하는 공고를 찾지 못했어요. "
                                   "지역이나 경력 조건을 조금 넓혀 볼까요?")
@@ -236,6 +259,12 @@ class ChatService:
         elif not self.budget.allow():
             answer = "지금은 사용량이 많아 잠시 후 다시 시도해 주세요."
         elif decision.route == "faq":
+            region_text = re.sub(r"(?:에서도|에서는|에서|에도|도|은|는|에)(?=[\s?!.,]|$)", " ", message)
+            faq_sido, _ = self.regions.normalize(region_text)
+            if faq_sido and faq_sido != "서울":
+                notice = REGIONAL_NOTICE
+                if on_text is not None:
+                    on_text(notice + "\n\n")
             faq = search_faq(self.db, self.embedder, message)
             answer = faq.answer if faq else "관련 안내를 찾지 못했어요."
         elif decision.route == "smalltalk":
@@ -252,6 +281,8 @@ class ChatService:
                       "지역·직무·경력·기술로 공고 추천과 서비스 안내를 도와드려요.")
         if not streamed[0] and on_text is not None:
             on_text(answer)
+        if notice:
+            answer = notice + "\n\n" + answer
         times["total"] = int((time.monotonic() - started) * 1000)
         log = ChatLog(
             session_id=session_id,
@@ -259,7 +290,7 @@ class ChatService:
             route=decision.route,
             route_confidence=decision.confidence,
             router_name=decision.router_name,
-            router_meta=decision.router_meta,
+            router_meta={**(decision.router_meta or {}), "question_actor": actor},
             slots=slots.model_dump(),
             retrieved_job_ids=retrieved,
             answer_job_ids=[c.job.id for c in cards],

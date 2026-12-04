@@ -1,0 +1,10 @@
+﻿{
+  "name":"jobda-availability",
+  "main":"index.js",
+  "compatibility_date":"2026-11-25",
+  "compatibility_flags":["global_fetch_strictly_public"],
+  "workers_dev":true,
+  "triggers":{"crons":["*/5 * * * *"]},
+  "observability":{"enabled":true},
+  "d1_databases":[{"binding":"DB","database_name":"jobda-user-accounts","database_id":"0fa0e6bb-37b3-4338-aac0-f430e7a4689b"}]
+}

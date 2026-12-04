@@ -5,6 +5,10 @@ data/*
 data/eval/*
 !data/eval/*.labels.jsonl
 .env
+.env.tunnel
+.env.admin-login
+.claude/settings.local.json
+.wrangler/
 .superpowers/
 node_modules/
 .venv/

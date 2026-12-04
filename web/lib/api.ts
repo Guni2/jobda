@@ -1,5 +1,5 @@
-import type { ChatRequest, ChatResponse, EventIn, Failure, Overview, PatternView, PopularJob, Reactions, SiteIn, SiteView } from "./types";
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+import type { ChatRequest, ChatResponse, EventIn, Failure, Overview, PatternView, PopularJob, Reactions, SiteView } from "./types";
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = "ApiError"; }
@@ -31,20 +31,16 @@ export const admin = {
   getFailures: (step: string, date?: string) => adminRequest<Failure[]>("/failures?step=" + encodeURIComponent(step) + (date ? "&date=" + encodeURIComponent(date) : "")),
   retry: (rawId: number) => adminRequest<{status: string}>(`/failures/${rawId}/retry`, { method: "POST" }),
   runNow: () => adminRequest<{status: string}>("/pipeline/run", { method: "POST" }),
-  getSites: () => adminRequest<SiteView[]>("/sites"),
-  saveSite: (site: SiteIn & { id?: number }) => {
-    const { id, ...body } = site;
-    return adminRequest<SiteView>("/sites" + (id ? "/" + id : ""), { method: id ? "PUT" : "POST", body: JSON.stringify(body) });
-  },
+  getSites: () => adminRequest<SiteView[]>("/sites?expand_feeds=true"),
   getPatterns: (siteId: number) => adminRequest<PatternView[]>(`/sites/${siteId}/patterns`),
 };
 
 /** POST /api/chat/stream: calls onDelta for each answer piece, resolves with the final response. */
-export async function postChatStream(req: ChatRequest, onDelta: (text: string) => void): Promise<ChatResponse> {
+export async function postChatStream(req: ChatRequest, onDelta: (text: string) => void, guestBrowser?: string): Promise<ChatResponse> {
   let response: Response;
   try {
     response = await fetch(API_BASE + "/api/chat/stream", {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(req),
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...(guestBrowser ? {"X-Guest-Browser":guestBrowser} : {}) }, body: JSON.stringify(req),
     });
   } catch {
     throw new ApiError(0, "서버에 연결할 수 없어요. 백엔드가 실행 중인지 확인해 주세요.");

@@ -2,7 +2,7 @@
   {
     "name": "사람인",
     "base_domain": "www.saramin.co.kr",
-    "list_url": "https://oapi.saramin.co.kr/job-search?job_mid_cd=2",
+    "list_url": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000",
     "enabled": true,
     "disabled_reason": null,
     "asset_domains": [
@@ -11,31 +11,45 @@
     "patterns": [
       {
         "page_type": "list",
-        "sample_url": "https://www.saramin.co.kr/zf_user/search?searchword=%EA%B0%9C%EB%B0%9C%EC%9E%90",
+        "sample_url": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000",
         "fields": {
-          "job_link": "//h2[contains(concat(' ', normalize-space(@class), ' '), ' job_tit ')]/a[contains(@href, 'rec_idx=')]"
+          "job_link": "//h2[contains(concat(' ', normalize-space(@class), ' '), ' job_tit ')]/a[contains(@href, 'rec_idx=')]",
+          "page_param": "recruitPage"
         }
       },
       {
         "page_type": "detail",
         "sample_url": "https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=55467126",
         "fields": {
-          "company": "//div[contains(concat(' ', normalize-space(@class), ' '), ' jv_header ')]//a[contains(concat(' ', normalize-space(@class), ' '), ' company ')]",
-          "title": "//h1[contains(concat(' ', normalize-space(@class), ' '), ' tit_job ')]",
+          "company_fallback": "substring-before(substring-after(//meta[@property='og:title']/@content,'['),']')",
+          "title_fallback": "substring-before(substring-after(//meta[@property='og:title']/@content,'] '),' - 사람인')",
+          "company": "(//div[contains(concat(' ', normalize-space(@class), ' '), ' jv_header ')]//a[contains(concat(' ', normalize-space(@class), ' '), ' company ')] | //*[@data-jobda-source='search-card']//strong[@class='corp_name']/a)[1]",
+          "title": "(//h1[contains(concat(' ', normalize-space(@class), ' '), ' tit_job ')] | //*[@data-jobda-source='search-card']//h2[@class='job_tit']/a)[1]",
           "posted_at": "//dl[contains(concat(' ', normalize-space(@class), ' '), ' info_period ')]/dt[normalize-space(.)='시작일']/following-sibling::dd[1]",
-          "deadline": "//dl[contains(concat(' ', normalize-space(@class), ' '), ' info_period ')]/dt[normalize-space(.)='마감일']/following-sibling::dd[1]",
-          "body": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]",
-          "wait_for": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]",
-          "body_images": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]//img/@src"
+          "deadline": "(//dl[contains(concat(' ', normalize-space(@class), ' '), ' info_period ')]/dt[normalize-space(.)='마감일']/following-sibling::dd[1] | //*[@data-jobda-source='search-card']//div[@class='job_date']/span[@class='date'])[1]",
+          "body": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')] | //meta[@property='og:description' and not(//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')][normalize-space(.)])]/@content",
+          "wait_for": "//meta[@property='og:description' and normalize-space(@content)] | //div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]",
+          "body_images": "//div[contains(concat(' ', normalize-space(@class), ' '), ' user_content ')]//img/@src",
+          "location": "//*[@data-jobda-source='search-card']//div[@class='job_condition']/span[1]"
         }
       }
     ],
-    "fetch_mode": "api"
+    "fetch_mode": "crawl",
+    "feeds": {
+      "사람인-IT-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=2",
+      "사람인-영상-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_kewd=1298,1371,1372,1373",
+      "사람인-디자인-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=15",
+      "사람인-영업-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=8",
+      "사람인-교육-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=19",
+      "사람인-회계-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=3",
+      "사람인-마케팅-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=14",
+      "사람인-인사-서울": "https://www.saramin.co.kr/zf_user/search?loc_mcd=101000&cat_mcls=5"
+    }
   },
   {
     "name": "잡코리아",
     "base_domain": "www.jobkorea.co.kr",
-    "list_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
+    "list_url": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local",
     "enabled": true,
     "asset_domains": [
       "file1.jobkorea.co.kr",
@@ -45,7 +59,7 @@
     "patterns": [
       {
         "page_type": "list",
-        "sample_url": "https://www.jobkorea.co.kr/Recruit/JobList?dutyCtgr=10031&menucode=duty",
+        "sample_url": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local",
         "fields": {
           "job_link": "//*[@id='dev-gi-list']//td[contains(concat(' ', normalize-space(@class), ' '), ' tplTit ')]//strong/a[contains(@href, '/Recruit/GI_Read/')]",
           "page_click": "//a[starts-with(@href, '/recruit/_GI_List?') and @data-page='{page}']"
@@ -65,6 +79,16 @@
           "body_images": "//*[@id='detail-content']//img/@src"
         }
       }
-    ]
+    ],
+    "feeds": {
+      "잡코리아-IT-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10031",
+      "잡코리아-영상-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&duty=1000388,1000386,1000254",
+      "잡코리아-디자인-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10032",
+      "잡코리아-영업-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10035",
+      "잡코리아-교육-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10042",
+      "잡코리아-회계-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10029",
+      "잡코리아-마케팅-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10030",
+      "잡코리아-인사-서울": "https://www.jobkorea.co.kr/Recruit/JobList?local=I000&menucode=local&dutyCtgr=10028"
+    }
   }
 ]

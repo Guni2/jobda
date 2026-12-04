@@ -33,11 +33,11 @@ export default function AdminPage() {
     return () => {active = false; if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", visibility);};
   }, [date]);
   const step = data?.steps.find(s => s.step === selected);
-  return <div className="admin-app"><AdminHeader lastRun={data?.last_run} onRun={refresh}/>
-    <main className="admin-main"><div className="admin-title"><div><p>PIPELINE WORKSPACE</p><h1>파이프라인 관제</h1><span>수집부터 추천까지, 데이터의 흐름을 한눈에 확인하세요.</span></div><div className="date-control"><span className="polling-label"><i/>5초마다 갱신</span><input aria-label="조회 날짜" type="date" value={date} onChange={e => setDate(e.target.value)}/></div></div>
+  return <div className="admin-app"><AdminHeader lastRun={data?.last_run}/>
+    <main className="admin-main"><div className="admin-title"><div><p>PIPELINE WORKSPACE</p><h1>파이프라인 관제</h1><span>매일 08:00 · 10:00 · 12:00 · 14:00 · 16:00 · 18:00에 수집합니다 (한국 시간).</span></div><div className="date-control"><span className="polling-label"><i/>5초마다 갱신</span><input aria-label="조회 날짜" type="date" value={date} onChange={e => setDate(e.target.value)}/></div></div>
       {error && <p role="alert" className="admin-error">{error}</p>}
       {data ? <><KpiRow overview={data}/><section className="admin-panel pipeline-panel"><div className="panel-heading"><div><span className="panel-eyebrow">DATA FLOW</span><h2>데이터 파이프라인</h2></div><div className="graph-legend"><span><i className="state-dot done"/>완료</span><span><i className="state-dot partial"/>일부 실패</span><span><i className="state-dot waiting"/>대기</span></div></div><PipelineGraph overview={data} selected={selected} onSelect={setSelected}/></section>
-      <div className="admin-bottom-grid">{step && <StepPanel step={step} date={date} onRetry={refresh}/>}<DailyBars daily={data.daily} today={data.date}/></div></> : <div className="admin-loading" role="status">관제 데이터를 불러오는 중…</div>}
+      <div className="admin-bottom-grid">{step && <StepPanel key={date + selected + step.failed_count} step={step} date={date} onRetry={refresh}/>}<DailyBars daily={data.daily} today={data.date}/></div></> : <div className="admin-loading" role="status">관제 데이터를 불러오는 중…</div>}
     </main>
   </div>;
 }

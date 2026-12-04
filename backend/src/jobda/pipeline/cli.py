@@ -13,6 +13,7 @@ from jobda.crawl.crawler import load_seed_sites
 from jobda.crawl.documents import make_policy
 from jobda.crawl.pattern_test import active_patterns, format_result, test_site_patterns
 from jobda.crawl.rules import SiteConfig
+from jobda.crawl.saramin_html import site_driver
 from jobda.db.models import Site
 from jobda.db.session import SessionLocal
 from jobda.index.embedder import make_embedder
@@ -79,7 +80,9 @@ def pattern_test(
         cache = PageCache(settings.data_dir / ("fixtures" if fixtures else "raw") / str(model.id),
                           model.cache_ttl_hours)
         policy = make_policy(SiteConfig.from_model(model), cache, fixtures=fixtures)
-        driver = FakeDriver({}) if cache_only else fixture_driver() if fixtures else SeleniumDriver()
+        driver = FakeDriver({}) if cache_only else site_driver(
+            model.base_domain, fixture_driver if fixtures else SeleniumDriver
+        )
         try:
             result = test_site_patterns(db, model, driver, policy, cache, cache_only=cache_only)
             typer.echo(format_result(result))
@@ -99,7 +102,7 @@ def run_all(site: str = "all", max_pages: int = MAX_PAGES) -> None:
 
 @app.command()
 def schedule(
-    at: str = typer.Option("06:00", "--at", help="매일 실행할 시각(한국 시간 HH:MM)"),
+    at: str = typer.Option("08:00,10:00,12:00,14:00,16:00,18:00", "--at", help="매일 실행할 한국 시각 목록 (HH:MM, 쉼표로 구분)"),
     site: str = "all",
     max_pages: int = MAX_PAGES,
 ) -> None:

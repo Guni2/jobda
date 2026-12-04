@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -54,6 +55,10 @@ def extract_turn(
     )
     data = prev.model_dump()
     new = result.value.model_dump(exclude={"exclude_shown"})
+    if new["job_category"] is None:
+        explicit = re.findall(r"(?:^|\s)(백엔드|프론트엔드|풀스택)(?=\s|$)", message)
+        if len(explicit) == 1:
+            new["job_category"] = explicit[0]
     data.update({k: v for k, v in new.items() if v is not None and k != "skills"})
     data["skills"] = list(dict.fromkeys(prev.skills + result.value.skills))
     return Slots.model_validate(data), result.value.exclude_shown

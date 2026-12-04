@@ -10,6 +10,7 @@ from jobda.crawl.browser import BrowserDriver
 from jobda.crawl.cache import PageCache
 from jobda.crawl.documents import DocumentFetcher
 from jobda.crawl.rules import CrawlBlocked, CrawlPolicy, RequestBudgetExceeded
+from jobda.crawl.saramin_html import SaraminHtmlDriver
 from jobda.crawl.xpath import apply_xpath, extract_links, extract_source_id
 from jobda.db.models import CrawlPattern, Site
 from jobda.parse.extractor import TEXT_FIELDS, extract_fields
@@ -54,7 +55,8 @@ def test_site_patterns(
     patterns = active_patterns(db, site)
     fetcher = DocumentFetcher(driver, policy, cache, cache_only=cache_only)
     try:
-        listing = fetcher.html(site.list_url, patterns["list"].fields["job_link"])
+        listing = fetcher.html(site.list_url, patterns["list"].fields["job_link"],
+                               refresh=isinstance(driver, SaraminHtmlDriver))
         urls = extract_links(listing, patterns["list"].fields["job_link"], site.list_url)
     except Exception as exc:
         result.error = type(exc).__name__

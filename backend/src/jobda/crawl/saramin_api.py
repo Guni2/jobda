@@ -48,22 +48,24 @@ class SaraminApiClient:
         *,
         transport: httpx.BaseTransport | None = None,
         request_delay_sec: float = 0,
+        search_params: dict[str, str] | None = None,
     ) -> None:
         self._key = key
         self._base_url = base_url.rstrip("/")
         self._transport = transport
         self._delay = request_delay_sec
+        self._search_params = search_params if search_params is not None else {"job_mid_cd": "2"}
         self._last_request: float | None = None
 
     def fetch_page(self, start: int, count: int) -> list[dict[str, Any]]:
         if self._key is None or not self._key.get_secret_value().strip():
             raise ApiKeyMissing("SARAMIN_API_KEY is required")
         params: dict[str, str | int] = {
+            "sort": "pd",
+            **self._search_params,
             "access-key": self._key.get_secret_value(),
-            "job_mid_cd": 2,
             "start": start,
             "count": count,
-            "sort": "pd",
             "fields": "posting-date,expiration-date,keyword-code",
         }
         payload: Any = None

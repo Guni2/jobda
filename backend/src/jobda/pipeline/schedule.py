@@ -1,4 +1,4 @@
-"""Run the pipeline once a day at a fixed local time (home-PC deployment, no external scheduler)."""
+"""Run the pipeline at fixed local times on the scheduler host."""
 import logging
 import time
 from collections.abc import Callable
@@ -27,9 +27,11 @@ def run_daily(
     iterations: int | None = None,
 ) -> None:
     """Sleep until ``at`` each day and run ``job``; a failed run is logged and the loop continues."""
+    times = [value.strip() for value in at.split(",")]
     done = 0
     while iterations is None or done < iterations:
-        target = next_run_at(now(), at)
+        current = now()
+        target = min(next_run_at(current, value) for value in times)
         logger.info("next scheduled run at %s", target.isoformat())
         sleep(max(0.0, (target - now()).total_seconds()))
         try:

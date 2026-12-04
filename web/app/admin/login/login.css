@@ -1,0 +1,17 @@
+.jobda-login { min-height: 100svh; background: var(--bg); }
+.jobda-login header { padding: 22px clamp(12px, 3vw, 40px); border-bottom: 1px solid var(--line); }
+.jobda-login header a { width: fit-content; }
+.jobda-login-panel { width: min(400px, calc(100% - 40px)); margin: clamp(48px, 13vh, 140px) auto; }
+.jobda-login-panel :is(h1,h2) { margin: 0; font-size: clamp(26px, 5vw, 34px); font-weight: 500; letter-spacing: -1.3px; }
+.jobda-login-panel > p { margin: 8px 0 28px; color: var(--muted); font-size: 14px; }
+.jobda-login-panel form { padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.jobda-login-panel label { display: block; margin-bottom: 8px; font-size: 14px; }
+.jobda-login-panel input, .jobda-login-panel button { display: block; width: 100%; min-height: 46px; padding: 10px 13px; border-radius: 9px; }
+.jobda-login-panel input { margin-bottom: 18px; background: var(--bg); color: var(--ink); border: 1px solid #4b4a44; }
+.jobda-login-panel button { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.jobda-login-panel [role="alert"] { margin-bottom: 16px; font-size: 14px; color: #f3ada2; }
+.guest-login-dialog { margin: auto; width: min(420px, calc(100vw - 32px)); max-height: 90dvh; overflow-y: auto; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--ink); }
+.guest-login-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.guest-login-dialog .jobda-login-panel { width: auto; margin: 0; }
+.guest-login-dialog .account-switch { margin-top: 12px; }
+.guest-login-close { float: right; width: 36px; height: 36px; font-size: 24px; }

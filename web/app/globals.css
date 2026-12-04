@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 @config "../tailwind.config.ts";
 
 :root {
@@ -50,6 +50,8 @@ button { color: inherit; }
 .user-main { width: calc(100% - 254px); margin-left: 254px; min-height: 100dvh; }
 .user-header { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 38px; color: #898880; font-size: 11px; }
 .user-header>div { display: flex; gap: 7px; align-items: center; font-size: 10px; color: #a3a29c; }
+.user-header .admin-entry { padding: 7px 12px; border: 1px solid currentColor; border-radius: 7px; font-size: 12px; }
+.admin-login-option { text-align: center; margin: -24px auto 32px; }
 .status-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px #7b9bd133; }
 .mobile-menu { display: none; background: none; border: none; }
 .home-view { width: min(710px, calc(100% - 64px)); margin: clamp(40px, 9vh, 110px) auto 0; }
@@ -345,3 +347,27 @@ button { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .flow::after, .polling-label>i { animation: none; } .pipeline-node, .admin-primary { transition: none; } }
 @media (max-width: 1100px) { .kpi-row { grid-template-columns: repeat(3,1fr); } .admin-main { padding: 28px 24px; } .admin-header, .admin-nav { padding-left: 24px; padding-right: 24px; } .admin-bottom-grid { grid-template-columns: 1fr; } }
 @media (max-width: 767px) { .admin-header { padding: 0 16px; height: 58px; } .admin-nav { padding: 0 10px; } .local-label, .last-run { display: none; } .admin-main { padding: 22px 16px; } .admin-title { align-items: flex-start; flex-direction: column; } .admin-title h1 { font-size: 23px; } .admin-title>div>span { font-size: 13px; } .kpi-row { grid-template-columns: repeat(2,1fr); gap: 10px; } .kpi { padding: 15px; } .kpi>div { font-size: 28px; } .admin-panel { padding: 18px; } .graph-legend { gap: 10px; font-size: 11px; } .admin-bottom-grid, .reactions-grid { grid-template-columns: 1fr; } .daily-bars { gap: 10px; } .site-form-grid { grid-template-columns: 1fr; } .patterns-readonly dt { width: 84px; } }
+.sidebar-bottom a,.sidebar-bottom button { display:inline-block; padding:4px 0; font-size:13px; color:var(--accent); }
+.jobda-login-panel .account-switch { margin:12px auto; background:transparent; color:var(--accent); }
+
+.quota-dialog { margin:auto; width:min(420px,calc(100vw - 32px)); padding:26px; color:#f4f2ed; background:#242321; border:1px solid #55504a; border-radius:16px; }
+.quota-dialog::backdrop { background:rgb(0 0 0 / .65); }
+.quota-dialog h2 { font-size:1.25rem; margin-bottom:10px; }
+.quota-dialog p { line-height:1.6; }
+.quota-dialog dl { margin:18px 0; }
+.quota-dialog dl div { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid #504c45; }
+.quota-dialog strong {color:#a6c8fa;}
+.quota-dialog button {margin-top:20px; padding:8px 18px; background:#e2eaff; border-radius:8px; color:#172033;}
+.member-stats {overflow-x:auto;margin-top:16px;}
+.member-stats table {width:100%;border-collapse:collapse;}
+.member-stats th,.member-stats td {padding:12px;text-align:left;white-space:nowrap;border-bottom:1px solid #373d46;}
+
+.usage-charts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px;margin:24px 0;}
+.usage-chart h2 {font-size:1rem;margin-bottom:16px;}
+.usage-chart {min-width:0;}
+.usage-scroll {max-height:360px;overflow:auto;}
+.usage-chart details {margin-top:12px;color:#bac8dc;font-size:.82rem;}
+.usage-chart summary {cursor:pointer;}
+.suggested-heading {margin:18px 0 6px;font-size:.85rem;color:inherit;}
+.question-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px}.question-kpis h2 {font-size:.95rem}.question-kpis strong {display:block;font-size:2rem;margin:10px 0}.question-kpis small {color:#aeb9c7}
+.question-answer {margin-top:6px;white-space:normal}.question-answer summary {cursor:pointer;color:#9dbffa;width:fit-content}.question-answer .answer-text {margin-top:8px;max-width:64ch}

@@ -29,6 +29,20 @@ def test_bad_time_is_rejected():
         next_run_at(datetime(2026, 11, 7, tzinfo=KST), "25:00")
 
 
+def test_six_daily_runs_and_rollover():
+    clock = [datetime(2026, 11, 25, 5, 59, tzinfo=KST)]
+    runs = []
+
+    def sleep(seconds):
+        clock[0] = datetime.fromtimestamp(clock[0].timestamp() + seconds, KST)
+
+    run_daily(lambda: runs.append(clock[0]), "08:00,10:00,12:00,14:00,16:00,18:00",
+              now=lambda: clock[0], sleep=sleep, iterations=7)
+    assert [(run.day, run.hour) for run in runs] == [
+        (25, 8), (25, 10), (25, 12), (25, 14), (25, 16), (25, 18), (26, 8)
+    ]
+
+
 def test_run_daily_sleeps_until_each_run_and_survives_a_failed_run():
     clock = [datetime(2026, 11, 7, 5, 0, tzinfo=KST)]
     slept: list[float] = []
@@ -78,7 +92,8 @@ def test_crawl_step_forwards_max_pages(db, monkeypatch, tmp_path):
     db.flush()
     got = {}
 
-    def fake_crawl(db_, site, driver, policy, cache, run_id, max_pages=1):
+    def fake_crawl(db_, site, driver, policy, cache, run_id, max_pages=1, *, refresh_listing=False):
+        assert refresh_listing
         got["max_pages"] = max_pages
         return CrawlResult()
 

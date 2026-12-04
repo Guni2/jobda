@@ -58,3 +58,15 @@ def test_unknown_requested_region_does_not_silently_remove_filter(db, add_job):
     result = service(db, "알수없는지역").handle("s", "알수없는지역 백엔드", [], None)
     assert "지역을 확인하지 못했어요" in result.answer
     assert result.cards == []
+
+
+def test_ambiguous_district_and_city_only_followup(db, add_job):
+    chat = service(db, "강서구")
+    first = chat.handle("s", "자바 백엔드 관련 강서구 부근 공고 추천", [], None)
+    assert "서울 강서구" in first.answer and "부산 강서구" in first.answer
+    assert not first.cards
+    for city in ("서울", "부산"):
+        index(db, add_job(location_sido=city, location_sigungu="강서구", required_skills=["Java"]))
+    second = chat.handle("s", "부산이요", [], first.slots)
+    assert second.slots.location == "부산 강서구" and second.slots.skills == ["Java"]
+    assert [c.job.location_sido for c in second.cards] == ["부산"]

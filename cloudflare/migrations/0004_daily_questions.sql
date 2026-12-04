@@ -1,0 +1,5 @@
+﻿CREATE TABLE daily_questions (
+  day TEXT PRIMARY KEY,
+  members INTEGER NOT NULL DEFAULT 0,
+  guests INTEGER NOT NULL DEFAULT 0
+);

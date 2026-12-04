@@ -53,10 +53,10 @@ class DocumentFetcher:
         self.cache_only = cache_only
         self.last_url = ""
 
-    def html(self, url: str, wait_for: str | None = None) -> str:
+    def html(self, url: str, wait_for: str | None = None, *, refresh: bool = False) -> str:
         self.policy.validate_url(url)
         text = (self.cache._path(url, ".html").read_text(encoding="utf-8")
-                if self.cache_only else self.cache.get(url))
+                if self.cache_only else None if refresh else self.cache.get(url))
         self.last_url = url
         if text is None:
             self.policy.before_request(url)

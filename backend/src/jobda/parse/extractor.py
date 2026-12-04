@@ -16,6 +16,10 @@ def extract_fields(
     }
     if not extracted.get("location") and fields.get("location") and frame_html:
         extracted["location"] = "\n".join(apply_xpath(frame_html, fields["location"]))
+    for name in REQUIRED_FIELDS:
+        fallback = fields.get(f"{name}_fallback")
+        if fallback and not extracted.get(name):
+            extracted[name] = "\n".join(apply_xpath(html, fallback))
     # Some detail layouts omit the application section. Read exact dates from the
     # saved JobPosting metadata; never infer a year from a shortened display date.
     for script in apply_xpath(html, "//script[@type='application/ld+json']/text()"):

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import parse_qsl, urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -44,6 +45,7 @@ class Deps:
             self.saramin_client_factory = lambda site: SaraminApiClient(
                 self.settings.saramin_api_key, self.settings.saramin_api_base,
                 request_delay_sec=site.request_delay_sec,
+                search_params=dict(parse_qsl(urlsplit(site.list_url).query)),
             )
 
 

@@ -1,6 +1,6 @@
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -17,6 +17,7 @@ from jobda.db.models import CrawlPattern, RawPosting, Site
 
 @dataclass
 class CrawlResult:
+    failure_details: list[dict[str, str]] = field(default_factory=list, kw_only=True)
     listed: int = 0
     fetched: int = 0
     duplicates: int = 0
@@ -44,10 +45,11 @@ def page_url(list_url: str, param: str, page: int) -> str:
 
 def crawl_site(
     db: Session, site: Site, driver: BrowserDriver, policy: CrawlPolicy, cache: PageCache, run_id: int,
-    max_pages: int = 1,
+    max_pages: int = 1, *, refresh_listing: bool = False,
 ) -> CrawlResult:
     """Crawl list pages 1..max_pages (only when the list pattern names a page parameter), then details."""
     result = CrawlResult()
+    list_url = policy.site.list_url
     patterns = db.scalars(
         select(CrawlPattern).where(CrawlPattern.site_id == site.id, CrawlPattern.is_active.is_(True))
     ).all()
@@ -59,19 +61,19 @@ def crawl_site(
     try:
         if click_template:
             # Script-driven pagination needs the live page in the browser, not the cached copy.
-            policy.before_request(site.list_url)
-            driver.open(site.list_url)
+            policy.before_request(list_url)
+            driver.open(list_url)
             policy.validate_url(driver.current_url())
             if not driver.wait_for(listing.fields["job_link"], 10):
                 raise RenderWaitFailed("render wait failed")
             html = driver.page_source()
             policy.check_page(html, driver.title())
         else:
-            html = fetcher.html(site.list_url, listing.fields["job_link"])
+            html = fetcher.html(list_url, listing.fields["job_link"], refresh=refresh_listing)
     except RenderWaitFailed as exc:
         result.errors = 1
         raise ListPatternEmpty(result) from exc
-    links = extract_links(html, listing.fields["job_link"], site.list_url)
+    links = extract_links(html, listing.fields["job_link"], list_url)
     if not links:
         result.errors = 1
         raise ListPatternEmpty(result)
@@ -83,7 +85,7 @@ def crawl_site(
             if not apply_xpath(html, xpath):
                 break  # no link to this page: last page reached
             try:
-                policy.before_request(site.list_url)  # the click fetches the next list page
+                policy.before_request(list_url)  # the click fetches the next list page
             except RequestBudgetExceeded:
                 result.budget_exhausted = True
                 break
@@ -93,7 +95,7 @@ def crawl_site(
             new: list[tuple[str, str]] = []
             for _ in range(20):  # wait up to ~10 s for the script to swap the list
                 html = driver.page_source()
-                found = extract_links(html, listing.fields["job_link"], site.list_url)
+                found = extract_links(html, listing.fields["job_link"], list_url)
                 new = [(sid, u) for u in found if (sid := extract_source_id(u, site.name)) not in previous]
                 if new:
                     break
@@ -107,9 +109,9 @@ def crawl_site(
                     urls.append((sid, u))
     param = "" if click_template else (listing.fields.get("page_param") or "")
     for page in range(2, max_pages + 1) if param else ():
-        url_n = page_url(site.list_url, param, page)
+        url_n = page_url(list_url, param, page)
         try:
-            page_html = fetcher.html(url_n, listing.fields["job_link"])
+            page_html = fetcher.html(url_n, listing.fields["job_link"], refresh=refresh_listing)
             more = extract_links(page_html, listing.fields["job_link"], url_n)
         except RenderWaitFailed:
             break
@@ -146,6 +148,7 @@ def crawl_site(
                 raw = RawPosting(site_id=site.id, source_id=source_id, url=url, raw_hash=doc.raw_hash)
                 db.add(raw)
             raw.raw_hash = doc.raw_hash
+            raw.api_payload = None
             raw.html_path = cache._path(url, ".html").as_posix()
             raw.frame_html_path = cache._path(doc.frame_url, ".html").as_posix() if doc.frame_url else None
             raw.image_paths = image_paths
@@ -165,15 +168,27 @@ def crawl_site(
             result.skipped_robots += 1
         except CrawlBlocked as exc:
             result.blocked = exc.reason
+            result.failure_details.append({"source_id": source_id, "reason": exc.reason})
             break
         except RequestBudgetExceeded:
             result.budget_exhausted = True
             break
-        except Exception:
+        except Exception as exc:
             # Preserve already collected records and their counters, and try the next listed posting.
             result.errors += 1
+            result.failure_details.append({"source_id": source_id, "reason": type(exc).__name__})
     db.flush()
     return result
+
+
+def listing_feeds(site: Site) -> dict[str, str]:
+    """A listing is a discovery channel; postings retain their provider's unique identity."""
+    seed = Path(__file__).resolve().parents[3] / "seeds" / "sites.json"
+    for item in json.loads(seed.read_text(encoding="utf-8")):
+        if (site.fetch_mode == "crawl" and site.base_domain == item["base_domain"]
+                and site.list_url == item["list_url"] and item.get("feeds")):
+            return item["feeds"]
+    return {site.name: site.list_url}
 
 
 def load_seed_sites(db: Session, path: Path) -> list[Site]:
