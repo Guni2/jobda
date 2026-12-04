@@ -39,7 +39,7 @@ def make_svc(db):
                 )
             if schema.__name__ == "AnswerOut":
                 return schema.model_validate(
-                    dict(no_match=False, answer_text="추천해요", job_ids=ids or [], reasons=[])
+                    dict(no_match=False, answer_text="추천해요", job_ids=ids or [], reasons=[], follow_up="")
                 )
             return schema.model_validate(dict(answer_text="안녕하세요."))
 
@@ -86,7 +86,8 @@ def test_asks_back_without_job_or_skill(make_svc, monkeypatch):
 def test_no_results_no_hallucination(make_svc):
     service, calls = make_svc()
     result = service.handle("s", "백엔드", [], None)
-    assert result.answer == "조건에 맞는 공고를 찾지 못했어요. 지역이나 경력 조건을 조금 넓혀 볼까요?"
+    assert result.answer == "조건에 맞는 공고를 찾지 못했어요."
+    assert result.follow_up == "지역이나 경력 조건을 조금 넓혀 볼까요?"
     assert result.cards == []
     assert "AnswerOut" not in calls
 
@@ -117,11 +118,11 @@ def test_routes(make_svc, db):
     assert len(db.scalars(select(ChatLog)).all()) == 4
 
 
-def test_budget_counts_pipeline(db):
+def test_budget_ignores_pipeline(db):
     run = PipelineRun()
     db.add(run)
     db.flush()
     db.add(PipelineStepRun(run_id=run.id, step="refine", cost_usd=2))
     db.flush()
-    assert BudgetGuard(db, 2).spent_today() == 2
-    assert not BudgetGuard(db, 2).allow()
+    assert BudgetGuard(db, 2).spent_today() == 0
+    assert BudgetGuard(db, 2).allow()

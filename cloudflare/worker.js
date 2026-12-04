@@ -75,11 +75,16 @@ export default {
       } else {
       const alias = await env.ACCOUNTS.prepare("SELECT number FROM member_aliases WHERE member=?").bind(member.id).first();
       headers.set("X-Question-Actor","member:"+alias.number);
-      const usage = await env.ACCOUNTS.prepare(`
-        INSERT INTO question_usage(member,questions) VALUES (?,1)
-        ON CONFLICT(member) DO UPDATE SET questions=questions+1 WHERE questions<5`).bind(member.id).run();
-      if (!usage.meta.changes) return Response.json({detail:"무료 질문 5개를 모두 사용했어요."},{status:402});
-      chargedMember = member.id;
+      const unlimitedMembers = (env.UNLIMITED_MEMBERS ?? "").split(",").map(name => name.trim()).filter(Boolean);
+      if (unlimitedMembers.includes(member.username)) {
+        headers.set("X-Budget-Exempt", env.ORIGIN_ADMIN_TOKEN);
+      } else {
+        const usage = await env.ACCOUNTS.prepare(`
+          INSERT INTO question_usage(member,questions) VALUES (?,1)
+          ON CONFLICT(member) DO UPDATE SET questions=questions+1 WHERE questions<5`).bind(member.id).run();
+        if (!usage.meta.changes) return Response.json({detail:"무료 질문 5개를 모두 사용했어요."},{status:402});
+        chargedMember = member.id;
+      }
       }
     }
     const refund = async () => {

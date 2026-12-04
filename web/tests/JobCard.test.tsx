@@ -36,6 +36,12 @@ test.each(["image_blocked", "empty"] as const)("missing body %s shows notice and
   expect(screen.getByRole("link", {name:/원문 보기/})).toHaveAttribute("href",job.source_url);
 });
 
+test.each(["(주)엑셈", " ㈜엑셈", " (주식회사) 엑셈"])("company mark skips the prefix in %s", company => {
+  vi.spyOn(api, "postEvent").mockResolvedValue();
+  render(<JobCard job={{...job, company}}/>);
+  expect(screen.getByText("엑")).toHaveClass("company-mark");
+});
+
 test("API postings show Saramin attribution and original link", () => {
   vi.spyOn(api, "postEvent").mockResolvedValue();
   render(<JobCard job={{...job, body_status:"api", source_url:"https://www.saramin.co.kr/jobs/1"}}/>);

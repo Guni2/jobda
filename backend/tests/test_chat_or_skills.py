@@ -23,7 +23,7 @@ def _service(db, answer_ids, prompts):
                             skills=["Java", "Python"], employment_type=None, exclude_shown=False)
         prompts.append(system)
         return schema.model_validate(
-            dict(no_match=False, answer_text="**추천**해요", job_ids=answer_ids, reasons=[])
+            dict(no_match=False, answer_text="**추천**해요", job_ids=answer_ids, reasons=[], follow_up="")
         )
 
     return ChatService(

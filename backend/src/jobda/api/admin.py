@@ -8,7 +8,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.orm import Session
 
 import jobda.pipeline.steps  # noqa: F401
@@ -30,8 +30,8 @@ from jobda.api.schemas import (
     SiteView,
     StepView,
 )
-from jobda.crawl.crawler import listing_feeds
 from jobda.config import get_settings
+from jobda.crawl.crawler import listing_feeds
 from jobda.db.models import ChatLog, CrawlPattern, Event, Job, PipelineRun, PipelineStepRun, RawPosting, Site
 from jobda.db.session import SessionLocal
 from jobda.pipeline.runner import build_deps, run_pipeline
@@ -57,8 +57,16 @@ def crawl_failure_history(row: PipelineStepRun, started_at: datetime | None) -> 
         nonlocal remaining
         count = min(count, remaining)
         if count:
-            records.append({"run_id": row.run_id, "started_at": started_at.isoformat() if started_at else None,
-                            "site": site, "reason": reason, "count": count, "source_id": source_id})
+            records.append(
+                {
+                    "run_id": row.run_id,
+                    "started_at": started_at.isoformat() if started_at else None,
+                    "site": site,
+                    "reason": reason,
+                    "count": count,
+                    "source_id": source_id,
+                }
+            )
             remaining -= count
 
     details = row.meta.get("failure_details", [])
@@ -202,7 +210,9 @@ def overview(db: DB, date: Date | None = None) -> Overview:
     )
     ids = [r.id for r in runs]
     rows = list(db.scalars(select(PipelineStepRun).where(PipelineStepRun.run_id.in_(ids))))
-    steps = apply_funnel(step_views(rows, {r.id: r.started_at for r in runs}), postings_funnel(db, start, end))
+    steps = apply_funnel(
+        step_views(rows, {r.id: r.started_at for r in runs}), postings_funnel(db, start, end)
+    )
     counts = {s.step: s.out_count for s in steps}
     kpis = Kpis(
         collected=counts["crawl"],
@@ -468,16 +478,21 @@ QUESTION_TERMS = {
 QUESTION_PATTERNS = {label: re.compile(expr, re.I) for label, expr in QUESTION_TERMS.items()}
 
 
-def user_activity_filter():
-    return ChatLog.router_meta["activity_source"].as_string().is_distinct_from("assistant_test")
+def user_activity_filter() -> ColumnElement[bool]:
+    condition: ColumnElement[bool] = ChatLog.router_meta["activity_source"].as_string().is_distinct_from(
+        "assistant_test"
+    )
+    return condition
 
 
 @router.get("/question-insights")
-def question_insights(db: DB):
+def question_insights(db: DB) -> dict[str, object]:
     today = datetime.now(KST).date()
     start = today - timedelta(days=6)
-    daily = {str(start + timedelta(days=i)): Counter() for i in range(7)}
-    route_counts, actors, keywords = Counter(), Counter(), Counter()
+    daily: dict[str, Counter[str]] = {str(start + timedelta(days=i)): Counter() for i in range(7)}
+    route_counts: Counter[str] = Counter()
+    actors: Counter[str] = Counter()
+    keywords: Counter[str] = Counter()
     first_day = None
     known = {"recommend", "faq", "smalltalk"}
     actor_column = ChatLog.router_meta["question_actor"].as_string()
@@ -508,25 +523,41 @@ def question_insights(db: DB):
 
 @router.get("/user-questions")
 def user_questions(db: DB, actor: Annotated[str, Query(pattern=r"^(guest|unknown|member:[1-9][0-9]{0,15})$")],
-                   before: Annotated[int | None, Query(gt=0)] = None):
+                   before: Annotated[int | None, Query(gt=0)] = None) -> dict[str, object]:
     stored_actor = ChatLog.router_meta["question_actor"].as_string()
     if actor == "unknown":
         condition = or_(stored_actor.is_(None), ~stored_actor.op("~")(r"^(guest|member:[1-9][0-9]*)$"))
     else:
         condition = stored_actor == actor
-    query = select(ChatLog.id, ChatLog.created_at, ChatLog.user_message, ChatLog.answer, ChatLog.route,
-                   ChatLog.router_name, ChatLog.route_confidence, ChatLog.router_meta).where(condition, user_activity_filter())
+    query = select(
+        ChatLog.id,
+        ChatLog.created_at,
+        ChatLog.user_message,
+        ChatLog.answer,
+        ChatLog.route,
+        ChatLog.router_name,
+        ChatLog.route_confidence,
+        ChatLog.router_meta,
+    ).where(condition, user_activity_filter())
     if before is not None:
         query = query.where(ChatLog.id < before)
     rows = db.execute(query.order_by(ChatLog.id.desc()).limit(26)).all()
     items = []
     for row in rows[:25]:
         meta = row.router_meta or {}
-        items.append({
-            "id": row.id, "time": row.created_at, "question": row.user_message, "answer": row.answer,
-            "router": row.router_name, "route": row.route,
-            "jev_choice": meta.get("jev_choice") or (row.route if row.router_name == "jev" else None),
-            "jev_confidence": meta.get("jev_confidence", row.route_confidence if row.router_name == "jev" else None),
-            "fallback": meta.get("fallback_reason"),
-        })
+        items.append(
+            {
+                "id": row.id,
+                "time": row.created_at,
+                "question": row.user_message,
+                "answer": row.answer,
+                "router": row.router_name,
+                "route": row.route,
+                "jev_choice": meta.get("jev_choice") or (row.route if row.router_name == "jev" else None),
+                "jev_confidence": meta.get(
+                    "jev_confidence", row.route_confidence if row.router_name == "jev" else None
+                ),
+                "fallback": meta.get("fallback_reason"),
+            }
+        )
     return {"items": items, "next": items[-1]["id"] if len(rows) > 25 else None}

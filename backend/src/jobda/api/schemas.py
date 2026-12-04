@@ -51,6 +51,7 @@ class JobCard(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    follow_up: str = ""
     answer: str
     route: str
     slots: SlotsView

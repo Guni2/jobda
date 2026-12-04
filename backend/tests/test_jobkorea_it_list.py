@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from jobda.crawl.xpath import extract_links
 from jobda.crawl.crawler import listing_feeds
+from jobda.crawl.xpath import extract_links
 from jobda.db.models import Site
 
 

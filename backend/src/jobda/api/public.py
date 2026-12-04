@@ -1,3 +1,4 @@
+import hmac
 import json
 import queue
 import threading
@@ -5,7 +6,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from jobda.api.deps import get_chat_service, get_db
 from jobda.api.schemas import ChatRequest, ChatResponse, EventIn, JobCard, PopularJob, SlotsView, card_view
 from jobda.chat.service import ChatResult, ChatService, JobCardData
+from jobda.config import get_settings
 from jobda.db.models import ChatLog, Event, Job
 from jobda.llm.base import LLMError, LLMRefusal
 
@@ -20,13 +22,19 @@ router = APIRouter(prefix="/api")
 DB = Annotated[Session, Depends(get_db)]
 
 
+def _budget_exempt(x_budget_exempt: Annotated[str, Header()] = "") -> bool:
+    token = get_settings().admin_token
+    return bool(token) and hmac.compare_digest(x_budget_exempt.encode(), token.encode())
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)],
+         budget_exempt: Annotated[bool, Depends(_budget_exempt)],
          x_question_actor: Annotated[str | None, Header()] = None) -> ChatResponse:
     try:
         result = service.handle(
             req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
-            seen_job_ids=req.seen_job_ids, actor=x_question_actor,
+            seen_job_ids=req.seen_job_ids, actor=x_question_actor, budget_exempt=budget_exempt,
         )
     except (LLMError, LLMRefusal, ValueError):
         raise HTTPException(
@@ -38,6 +46,7 @@ def chat(req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_serv
 def _response(result: ChatResult) -> ChatResponse:
     return ChatResponse(
         answer=result.answer,
+        follow_up=result.follow_up,
         route=result.route,
         slots=SlotsView(**result.slots.model_dump()),
         jobs=[card_view(c) for c in result.cards],
@@ -52,6 +61,7 @@ def _sse(event: str, data: object) -> str:
 @router.post("/chat/stream")
 def chat_stream(
     req: ChatRequest, service: Annotated[ChatService, Depends(get_chat_service)],
+    budget_exempt: Annotated[bool, Depends(_budget_exempt)],
     x_question_actor: Annotated[str | None, Header()] = None,
 ) -> StreamingResponse:
     """Same as /chat, but answer text arrives as `delta` events and the cards in one `done` event."""
@@ -62,7 +72,7 @@ def chat_stream(
             result = service.handle(
                 req.session_id, req.message, [turn.model_dump() for turn in req.history], req.slots,
                 on_text=lambda piece: events.put(("delta", {"text": piece})),
-                seen_job_ids=req.seen_job_ids, actor=x_question_actor,
+                seen_job_ids=req.seen_job_ids, actor=x_question_actor, budget_exempt=budget_exempt,
             )
             events.put(("done", _response(result).model_dump(mode="json")))
         except (LLMError, LLMRefusal, ValueError):

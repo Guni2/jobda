@@ -22,7 +22,7 @@ def service(db, location):
             assert {"location_sido", "location_sigungu", "career_type", "career_min",
                     "career_max", "deadline", "employment_type"} <= job.keys()
         return schema(no_match=False, answer_text="공고의 실제 값을 확인하세요.",
-                      job_ids=[j["id"] for j in facts], reasons=[])
+                      job_ids=[j["id"] for j in facts], reasons=[], follow_up="")
 
     return ChatService(db, FixedRouter(), FakeLLM(handler), FakeEmbedder(),
                        RegionNormalizer.from_csv(Path("../data/ref/regions.csv"),
@@ -70,3 +70,11 @@ def test_ambiguous_district_and_city_only_followup(db, add_job):
     second = chat.handle("s", "부산이요", [], first.slots)
     assert second.slots.location == "부산 강서구" and second.slots.skills == ["Java"]
     assert [c.job.location_sido for c in second.cards] == ["부산"]
+
+
+def test_city_in_message_resolves_district_the_slot_llm_shortened(db, add_job):
+    for city in ("서울", "부산"):
+        index(db, add_job(location_sido=city, location_sigungu="강서구", required_skills=["Java"]))
+    result = service(db, "강서구").handle("s", "서울 강서구 백엔드 공고도", [], None)
+    assert result.slots.location == "서울 강서구"
+    assert [c.job.location_sido for c in result.cards] == ["서울"]

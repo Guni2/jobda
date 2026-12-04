@@ -187,7 +187,7 @@ def listing_feeds(site: Site) -> dict[str, str]:
     for item in json.loads(seed.read_text(encoding="utf-8")):
         if (site.fetch_mode == "crawl" and site.base_domain == item["base_domain"]
                 and site.list_url == item["list_url"] and item.get("feeds")):
-            return item["feeds"]
+            return dict(item["feeds"])
     return {site.name: site.list_url}
 
 

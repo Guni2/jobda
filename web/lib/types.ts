@@ -1,4 +1,9 @@
 export type Route = "recommend" | "faq" | "smalltalk" | "out_of_scope";
+export interface RecommendedQuestions {
+  topics: { id: string; label: string; icon: string; description: string }[];
+  audiences: { id: string; label: string; image: string; questions: Record<string, string[]> }[];
+  help: string[];
+}
 export interface SlotsView {
   job_category: string | null; location: string | null; career_years: number | null;
   skills: string[]; employment_type: string | null;
@@ -11,7 +16,7 @@ export interface JobCard {
   skills: string[]; matched_skills: string[]; reason: string; source_url: string;
   body_status: "text" | "ocr" | "image_blocked" | "empty" | "api";
 }
-export interface ChatResponse { answer: string; route: Route; slots: SlotsView; jobs: JobCard[]; chat_log_id: number }
+export interface ChatResponse { answer: string; follow_up?: string; route: Route; slots: SlotsView; jobs: JobCard[]; chat_log_id: number }
 export interface PopularJob {
   id: number; company: string; title: string; location: string; deadline: string | null; count: number;
 }

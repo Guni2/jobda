@@ -55,7 +55,8 @@ def crawl_step(
         try:
             for feed, url in listing_feeds(site).items():
                 policy.site = replace(policy.site, list_url=url)
-                policy.requests_made = 0  # Per-list budget; retain the domain request timer and robots policy.
+                # Reset only the per-list budget, preserving domain timing and robots policy.
+                policy.requests_made = 0
                 try:
                     crawled = crawl_site(db, site, driver, policy, cache, run.id, max_pages=max_pages,
                                          refresh_listing=not fixture_mode)
@@ -68,10 +69,14 @@ def crawl_step(
                         )
                     result.skipped_count += crawled.skipped_robots
                     result.meta["duplicates"] += crawled.duplicates
-                    result.meta["by_site"][site.name] = result.meta["by_site"].get(site.name, 0) + crawled.fetched
+                    result.meta["by_site"][site.name] = (
+                        result.meta["by_site"].get(site.name, 0) + crawled.fetched
+                    )
                     result.meta.setdefault("by_feed", {})[feed] = crawled.fetched
                     result.meta["listed"] += crawled.listed
-                    result.meta["skipped_images"] = result.meta.get("skipped_images", 0) + crawled.skipped_images
+                    result.meta["skipped_images"] = (
+                        result.meta.get("skipped_images", 0) + crawled.skipped_images
+                    )
                     result.meta.setdefault("budget_exhausted_by_site", {})[feed] = crawled.budget_exhausted
                     if crawled.budget_exhausted:
                         result.meta["budget_exhausted"] = True

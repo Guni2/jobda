@@ -60,7 +60,8 @@ def demo_handler(system: str, user: str, schema: type[BaseModel]) -> BaseModel:
         jobs = json.loads(user)["jobs"]
         return schema.model_validate(
             {
-                "answer_text": "조건을 바탕으로 찾은 공고예요. 기술 조건으로 좁혀 볼까요?",
+                "answer_text": "조건을 바탕으로 찾은 공고예요.",
+                "follow_up": "",
                 "no_match": False,
                 "job_ids": [j["id"] for j in jobs],
                 "reasons": [

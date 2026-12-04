@@ -1,13 +1,56 @@
+import json
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from jobda.db.models import Event
+from jobda.api.deps import get_db
+from jobda.api.main import create_app
+from jobda.chat.budget import BudgetGuard
+from jobda.db.models import Event, Job
+from jobda.search.vector import Hit
 
 
 def request(**changes):
     return dict(session_id=str(uuid4()), message="백엔드 신입 추천", history=[], slots=None) | changes
+
+
+@pytest.mark.parametrize("path", ["/api/chat", "/api/chat/stream"])
+@pytest.mark.parametrize(("token", "header", "exempt"), [
+    ("secret", "secret", True), ("secret", "wrong", False),
+    ("secret", None, False), ("", "", False),
+])
+@pytest.mark.parametrize(("message", "normal", "limited"), [
+    ("백엔드 신입 추천", "조건을 바탕으로 찾은 공고예요.", "지금은 간단 모드로 검색 결과만 보여드려요."),
+    ("안녕하세요", "안녕하세요! 어떤 직무를 찾고 계세요?",
+     "지금은 사용량이 많아 잠시 후 다시 시도해 주세요."),
+])
+def test_budget_exemption(monkeypatch, path, token, header, exempt, message, normal, limited):
+    monkeypatch.setenv("ADMIN_TOKEN", token)
+    allow = Mock(return_value=False)
+    monkeypatch.setattr(BudgetGuard, "allow", allow)
+    monkeypatch.setattr("jobda.chat.service.hybrid_search", lambda *args: [Hit(1, 1.0)])
+    db = Mock(spec=Session)
+    db.get.return_value = Job(
+        id=1, company="A", title="백엔드", source_url="https://site/1", body_status="text",
+    )
+    db.add.side_effect = lambda log: setattr(log, "id", 1)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app) as client:
+        response = client.post(path, json=request(message=message),
+                               headers={"X-Budget-Exempt": header} if header is not None else {})
+    assert response.status_code == 200
+    if path.endswith("/stream"):
+        data = response.text.split("event: done\ndata: ", 1)[1]
+        answer = json.loads(data)["answer"]
+    else:
+        answer = response.json()["answer"]
+    assert answer == (normal if exempt else limited)
+    assert allow.call_count == (0 if exempt else 1)
 
 
 def test_chat(client, add_job, db):
@@ -31,6 +74,14 @@ def test_chat(client, add_job, db):
     assert body["jobs"][0]["id"] == j.id
     assert body["slots"]["job_category"] == "백엔드"
     assert body["jobs"][0]["d_day"] is None
+
+
+def test_no_results_follow_up_is_returned_and_logged(client, db):
+    from jobda.db.models import ChatLog
+
+    body = client.post("/api/chat", json=request()).json()
+    assert body["follow_up"] == "지역이나 경력 조건을 조금 넓혀 볼까요?"
+    assert db.get(ChatLog, body["chat_log_id"]).answer == body["answer"] + "\n\n" + body["follow_up"]
 
 
 def test_detail_includes_missing_body_status(client, add_job, db):

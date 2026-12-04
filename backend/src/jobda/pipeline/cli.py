@@ -102,7 +102,9 @@ def run_all(site: str = "all", max_pages: int = MAX_PAGES) -> None:
 
 @app.command()
 def schedule(
-    at: str = typer.Option("08:00,10:00,12:00,14:00,16:00,18:00", "--at", help="매일 실행할 한국 시각 목록 (HH:MM, 쉼표로 구분)"),
+    at: str = typer.Option(
+        "08:00,10:00,12:00,14:00,16:00,18:00", "--at", help="매일 실행할 한국 시각 목록 (HH:MM, 쉼표로 구분)"
+    ),
     site: str = "all",
     max_pages: int = MAX_PAGES,
 ) -> None:

@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/tests-294_passed-22C55E?logo=pytest&logoColor=white" alt="backend tests" />
-  <img src="https://img.shields.io/badge/web_tests-26_passed-22C55E?logo=vitest&logoColor=white" alt="web tests" />
+  <img src="https://img.shields.io/badge/tests-314_passed-22C55E?logo=pytest&logoColor=white" alt="backend tests" />
+  <img src="https://img.shields.io/badge/web_tests-37_passed-22C55E?logo=vitest&logoColor=white" alt="web tests" />
   <img src="https://img.shields.io/badge/mypy-strict-2A6DB2" alt="mypy" />
   <img src="https://img.shields.io/badge/ruff-passing-D7FF64?logo=ruff&logoColor=black" alt="ruff" />
 </p>
@@ -76,13 +76,27 @@
 | 중복 스킵 | **4,301건** | 내용 해시로 GPT 호출 전에 걸러 냄 |
 | 정제 비용 | **≈ $0.004/건** | 1,444건에 $5.47 (gpt-4o 구조화 출력) |
 | Jev 단독 라우팅 비율 | **89%** | 41/46 질문을 GPT 없이 분류, 평균 205ms |
-| 테스트 | **294 + 26** | 백엔드 pytest와 웹 Vitest, DB 통합 테스트 포함 |
+| 테스트 | **314 + 37** | 백엔드 pytest와 웹 Vitest, DB 통합 테스트 포함 |
 
-<p align="center">
-  <img src="docs/images/home.png" alt="잡다 사용자 홈 화면: 자연어 입력창, 지역·경력 조건 칩, 추천 질문, 이번 주 많이 찾은 공고 카드" width="720" />
-</p>
+### 💬 잡다에 바로 질문해 보기
 
-<p align="center"><sub>사용자 홈. 질문을 입력하거나 추천 질문을 누르면 조건에 맞는 공고를 카드로 받습니다.</sub></p>
+아래 링크를 누르면 시연 사이트가 열리면서 그 질문이 바로 전송됩니다. 로그인 없이 1번, 가입하면 5번까지 질문할 수 있어요.
+
+| 질문 | 확인할 수 있는 것 |
+| --- | --- |
+| [**서울 강서구 자바 백엔드 공고 찾아줘** ↗](https://jobda-portfolio.hollow-helm.workers.dev/?q=%EC%84%9C%EC%9A%B8%20%EA%B0%95%EC%84%9C%EA%B5%AC%20%EC%9E%90%EB%B0%94%20%EB%B0%B1%EC%97%94%EB%93%9C%20%EA%B3%B5%EA%B3%A0%20%EC%B0%BE%EC%95%84%EC%A4%98) | 지역·기술 조건 추출, 하이브리드 검색, 카드별 추천 이유 |
+| [**강남 신입 프론트엔드 공고 있어?** ↗](https://jobda-portfolio.hollow-helm.workers.dev/?q=%EA%B0%95%EB%82%A8%20%EC%8B%A0%EC%9E%85%20%ED%94%84%EB%A1%A0%ED%8A%B8%EC%97%94%EB%93%9C%20%EA%B3%B5%EA%B3%A0%20%EC%9E%88%EC%96%B4%3F) | 별칭 지역(강남 → 강남구)과 신입 조건 필터 |
+| [**경력 3년 데이터 분석가 공고 추천해줘** ↗](https://jobda-portfolio.hollow-helm.workers.dev/?q=%EA%B2%BD%EB%A0%A5%203%EB%85%84%20%EB%8D%B0%EC%9D%B4%ED%84%B0%20%EB%B6%84%EC%84%9D%EA%B0%80%20%EA%B3%B5%EA%B3%A0%20%EC%B6%94%EC%B2%9C%ED%95%B4%EC%A4%98) | 경력 연차 조건과 직무 매칭 |
+<table>
+<tr>
+<td width="50%"><img src="docs/images/home.png" alt="잡다 사용자 홈 화면: 자연어 입력창, 대상별 추천 질문, 이번 주 많이 찾은 공고 카드" /></td>
+<td width="50%"><img src="docs/images/chat.png" alt="잡다 대화 화면: 서울 강서구 자바 백엔드 질문에 추천 카드 2개, 요약, 카드별 추천 이유, 제안 질문이 이어서 표시됨" /></td>
+</tr>
+<tr>
+<td align="center"><sub>홈. 질문을 입력하거나 대상별 추천 질문을 고릅니다.</sub></td>
+<td align="center"><sub>답변. 카드 → 요약 → 카드별 추천 이유 → 다음 제안 순서로 나옵니다.</sub></td>
+</tr>
+</table>
 
 ## 목차
 

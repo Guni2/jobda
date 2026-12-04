@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobda.db.models import ChatLog, PipelineRun, PipelineStepRun
+from jobda.db.models import ChatLog
 
 
 class BudgetGuard:
@@ -19,12 +19,7 @@ class BudgetGuard:
                 ChatLog.created_at >= start, ChatLog.created_at < end
             )
         )
-        pipeline = self.db.scalar(
-            select(func.coalesce(func.sum(PipelineStepRun.cost_usd), 0))
-            .join(PipelineRun, PipelineRun.id == PipelineStepRun.run_id)
-            .where(PipelineRun.started_at >= start, PipelineRun.started_at < end)
-        )
-        return float(chat or 0) + float(pipeline or 0)
+        return float(chat or 0)
 
     def allow(self) -> bool:
         return self.spent_today() < self.limit_usd
