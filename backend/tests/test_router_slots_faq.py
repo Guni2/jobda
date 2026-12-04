@@ -47,9 +47,34 @@ def test_slots_accumulate():
 def test_faq(db):
     e = FakeEmbedder()
     path = Path("../data/faq/faq.yaml")
-    assert load_faq(db, path, e) == 5
-    assert load_faq(db, path, e) == 5
+    assert load_faq(db, path, e) == 12
+    assert load_faq(db, path, e) == 12
     item = search_faq(db, e, "신입 지원 서류는 무엇인가요?")
     assert item is not None
     assert "서류" in item.question
     assert search_faq(db, e, "양자역학 블랙홀") is None
+
+
+class FixedEmbedder:
+    dim = 1024
+
+    def __init__(self, vector: list[float]) -> None:
+        self.vector = vector
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [self.vector for _ in texts]
+
+
+def test_faq_near_tie_is_not_an_answer(db):
+    from jobda.db.models import FaqItem
+
+    x, y = [0.0] * 1024, [0.0] * 1024
+    x[0], y[1] = 1.0, 1.0
+    db.add_all([FaqItem(question="A", answer="a", tags=[], embedding=x),
+                FaqItem(question="B", answer="b", tags=[], embedding=y)])
+    db.flush()
+    clear = search_faq(db, FixedEmbedder(x), "q")
+    assert clear is not None and clear.question == "A"
+    tie = [0.0] * 1024
+    tie[0], tie[1] = 1.0, 0.95  # cosine 0.73 vs 0.69: close to both, clearly neither
+    assert search_faq(db, FixedEmbedder(tie), "q") is None

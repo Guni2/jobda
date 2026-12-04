@@ -290,7 +290,10 @@ class ChatService:
                 if on_text is not None:
                     on_text(notice + "\n\n")
             faq = search_faq(self.db, self.embedder, message)
-            answer = faq.answer if faq else "관련 안내를 찾지 못했어요."
+            answer = faq.answer if faq else (
+                "그 질문에 맞는 안내는 아직 준비되지 않았어요. "
+                "찾는 직무나 기술, 지역을 말씀해 주시면 맞는 공고를 찾아 드릴게요."
+            )
         elif decision.route == "smalltalk":
             answer = structured_streaming(
                 self.llm,
